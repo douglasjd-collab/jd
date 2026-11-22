@@ -8,7 +8,7 @@ import { novaMensagemDeveReabrir } from '../../shared/reaberturaConversaShared.t
 import { marcarRecebidasAteResposta } from '../../shared/leituraRespostaShared.ts';
 import { metadadosMidiaDapi } from '../../shared/nomeMidiaShared.ts';
 import { registrarChamadaRecebidaDapi, finalizarChamadaDapi } from '../../shared/chamadaDapiShared.ts';
-import { responsavelPadraoDaConexao } from '../../shared/acessoWhatsappShared.ts';
+import { distribuicaoNovaConversa } from '../../shared/distribuicaoLeadsShared.ts';
 
 /**
  * Webhook Oficial D-API - Endpoint Público
@@ -861,8 +861,9 @@ async function processMessageReceived(base44, body, connection, empresaId) {
         last_inbound_provider: 'dapi',
         cliente_respondeu: true,
         data_primeira_resposta: new Date().toISOString(),
-        // Responsável padrão configurado para a conexão (tela de permissões).
-        ...(await responsavelPadraoDaConexao(base44.asServiceRole.entities, empresaId, connection.id))
+        // Distribuição automática do Heitor entre os vendedores disponíveis.
+        // Sem distribuição ativa, mantém o responsável padrão da conexão.
+        ...(await distribuicaoNovaConversa(base44.asServiceRole.entities, empresaId, connection.id))
       });
       _conversaCriada = true;
       console.log(`✅ [Webhook D-API] Conversa criada: ${conversa.id}`);

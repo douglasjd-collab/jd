@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import PageHeader from '@/components/ui/PageHeader';
 import VozAgentesConfig from '@/components/configuracoes/VozAgentesConfig';
+import DistribuicaoLeadsHeitor from '@/components/agentes/DistribuicaoLeadsHeitor';
 
 const TABS = [['agente','Agentes',Bot],['conhecimento','Conhecimento',BookOpen],['memoria','Memória dos clientes',Brain],['aprendizado','Aprendizados',ShieldCheck],['historico','Histórico',History],['configuracao','Configurações',Settings]];
 const LABELS = { desativado:'Desativado', pendente:'Aguardando revisão', aprovado:'Aprovado', rejeitado:'Rejeitado', rascunho:'Em acompanhamento', arquivado:'Arquivado' };
@@ -90,6 +91,7 @@ export default function AgentesIA() {
       </div>
       <div role="tablist" aria-label="Áreas dos agentes" className="flex gap-1 overflow-x-auto border-b pb-2">{TABS.map(([key,label,Icon]) => <button key={key} role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setFilter(''); }} className={'flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ' + (tab === key ? 'bg-emerald-100 text-emerald-900' : 'text-slate-500 hover:bg-slate-100')}><Icon className="h-4 w-4" />{label}</button>)}</div>
       {data?.mais_registros && <p className="text-sm text-amber-800">Exibindo os 500 registros mais recentes desta empresa.</p>}
+      {tab === 'agente' && <DistribuicaoLeadsHeitor empresaId={empresa} />}
       {tab === 'configuracao' ? <div className="grid gap-5 lg:grid-cols-2">
         <section className="space-y-4 rounded-xl border bg-white p-6 dark:bg-slate-900"><h2 className="text-lg font-semibold">Conexões e operação</h2><p className="text-sm text-slate-500">OpenAI direta para inteligência. D-API para WhatsApp. O CRM guarda a memória e controla os atendimentos.</p>
           <div className="rounded-lg border p-4 text-sm"><p className="font-medium">Instâncias de teste autorizadas</p><ul className="mt-2 space-y-1">{(data?.conexoes || []).map((c) => <li key={c.id} className="flex flex-wrap justify-between gap-2"><span>{c.nome}{c.telefone ? ' • +' + c.telefone : ''}</span><span className="text-slate-500">{c.status}</span></li>)}</ul><p className="mt-2 text-xs text-slate-500">Somente Douglas (+55 87 8127-5628) e Comercial (+55 87 9152-7083) recebem IA em modo teste, com memórias separadas por canal. A instância J D Promotora (98119-4149) permanece sem IA.</p></div>
