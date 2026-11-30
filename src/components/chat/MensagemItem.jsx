@@ -334,6 +334,10 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
     if (isUrlValida(urlRecebida, mensagem.download_status) && mensagem.arquivo_url !== urlFalhouRef.current && (tipoConteudo !== 'audio' || urlPermanente)) {
       if (tipoConteudo === 'audio') guardarAudioUrl(audioKey, sanitizeUrl(urlRecebida));
       setMediaUrl(sanitizeUrl(urlRecebida));
+      // A URL já está pronta: encerrar qualquer carregamento anterior que tenha
+      // sido interrompido por uma atualização da mensagem (o player precisa
+      // aparecer, não o spinner).
+      setLoadingMedia(false);
       return;
     }
     if (audioBase64 && !audioUrlsResolvidas.get(audioKey)) setMediaUrl(sanitizeUrl(urlRecebida));
@@ -349,6 +353,7 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
     const jaResolvida = tipoConteudo === 'audio' ? audioUrlsResolvidas.get(audioKey) : null;
     if (jaResolvida && jaResolvida !== urlFalhouRef.current) {
       setMediaUrl(jaResolvida);
+      setLoadingMedia(false);
       return;
     }
     let ativa = true;
@@ -368,7 +373,7 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
       }
     }).catch(err => {
       console.warn('baixarMidia falhou:', err?.message);
-    }).finally(() => { if (ativa) setLoadingMedia(false); });
+    }).finally(() => setLoadingMedia(false));
     return () => { ativa = false; };
   }, [mensagem.id, mensagem.arquivo_url, mensagem.media_id, mensagem.download_status, tipoConteudo]);
 
@@ -808,7 +813,7 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
         const proximaVelocidade = velocidades[(velocidades.indexOf(velocidadeAudio) + 1) % velocidades.length];
         return (
           <div className="flex flex-col gap-2 min-w-[200px]">
-            {loadingMedia ? (
+            {loadingMedia && !mediaUrl ? (
               <div className="flex items-center gap-2 bg-white/10 rounded-lg p-3">
                 <Loader2 className="w-5 h-5 animate-spin flex-shrink-0" />
                 <span className="text-sm opacity-75">Carregando áudio...</span>
