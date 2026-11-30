@@ -41,30 +41,18 @@ export default function useRolagemConversa({ scrollAreaRef, mensagens, conversaI
     });
   }, [obterViewport, guardarPosicao]);
 
-  // Observa a rolagem do usuário (o viewport do ScrollArea nasce depois do primeiro render).
+  // Observa a rolagem do usuário. A área do chat só existe depois de abrir uma
+  // conversa, então escutamos no documento (captura): funciona mesmo quando o
+  // viewport nasce depois e não depende de um único elemento.
   React.useEffect(() => {
-    let viewport = null;
-    let tentativas = 0;
     const aoRolar = () => {
+      const viewport = obterViewport();
       if (!viewport) return;
       atualizarPertoDoFim(viewport);
       guardarPosicao(viewport);
     };
-    const ligar = () => {
-      viewport = obterViewport();
-      if (!viewport && tentativas < 40) {
-        tentativas += 1;
-        requestAnimationFrame(ligar);
-        return;
-      }
-      if (!viewport) return;
-      viewport.addEventListener('scroll', aoRolar, { passive: true });
-      atualizarPertoDoFim(viewport);
-    };
-    ligar();
-    return () => {
-      if (viewport) viewport.removeEventListener('scroll', aoRolar);
-    };
+    document.addEventListener('scroll', aoRolar, true);
+    return () => document.removeEventListener('scroll', aoRolar, true);
   }, [obterViewport, atualizarPertoDoFim, guardarPosicao]);
 
   // Troca de conversa: prepara a restauração da posição anterior.
@@ -116,7 +104,12 @@ export default function useRolagemConversa({ scrollAreaRef, mensagens, conversaI
     const ultima = mensagens[mensagens.length - 1];
     const envioProprio = !!ultima && ultima.remetente === 'vendedor'
       && String(ultima.id || '').startsWith('temp_');
-    if (pertoDoFimRef.current || envioProprio) fazerScrollParaFim();
+    // Decide pela posição real do scroll na tela, não apenas pelo último evento:
+    // lendo o histórico, nenhuma mensagem nova pode puxar a tela para o fim.
+    const noFim = viewport
+      ? viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= MARGEM_FIM_PX
+      : pertoDoFimRef.current;
+    if (noFim || envioProprio) fazerScrollParaFim();
   }, [mensagens, obterViewport, atualizarPertoDoFim, guardarPosicao, fazerScrollParaFim]);
 
   const prepararCarregarAnteriores = React.useCallback(() => {

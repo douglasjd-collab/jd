@@ -24,15 +24,32 @@ import { toast } from 'sonner';
 const audioUrlsResolvidas = new Map();
 const audioBuscasPendentes = new Map();
 const MAX_AUDIO_URLS = 300;
-// Evitar rajadas de downloads ao abrir históricos com muitas mídias.
-let filaMidia = Promise.resolve();
+// Downloads de mídia em paralelo: antes iam um por vez, com pausa entre eles,
+// e um histórico com vários áudios levava minutos para carregar o último.
+const MAX_MIDIA_PARALELO = 4;
+let midiasAtivas = 0;
+const esperaVagaMidia = [];
+function comVagaMidia(tarefa) {
+  return new Promise((resolve, reject) => {
+    const executar = () => {
+      midiasAtivas += 1;
+      tarefa().then(resolve, reject).finally(() => {
+        midiasAtivas -= 1;
+        const proxima = esperaVagaMidia.pop(); // as mais recentes (visíveis) primeiro
+        if (proxima) proxima();
+      });
+    };
+    if (midiasAtivas < MAX_MIDIA_PARALELO) executar();
+    else esperaVagaMidia.push(executar);
+  });
+}
 const falhasMidia = new Map();
 function solicitarMidia(key, payload) {
   const pendente = audioBuscasPendentes.get(key);
   if (pendente) return pendente;
   const falha = falhasMidia.get(key);
   if (falha && Date.now() - falha.em < 15000) return Promise.reject(falha.erro);
-  const requisicao = filaMidia.then(async () => {
+  const requisicao = comVagaMidia(async () => {
     try {
       const resposta = await base44.functions.invoke('baixarMidiaWhatsApp', payload);
       if (!resposta?.data?.arquivo_url) throw new Error(resposta?.data?.error || 'Áudio indisponível');
@@ -44,7 +61,6 @@ function solicitarMidia(key, payload) {
       throw erro;
     }
   });
-  filaMidia = requisicao.catch(() => {}).then(() => new Promise(resolve => setTimeout(resolve, 500)));
   audioBuscasPendentes.set(key, requisicao);
   requisicao.finally(() => {
     if (audioBuscasPendentes.get(key) === requisicao) audioBuscasPendentes.delete(key);
