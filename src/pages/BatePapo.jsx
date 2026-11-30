@@ -1,6 +1,7 @@
 import { dataHistorico } from '@/components/chat/dataHistorico';
 import { mesclarHistoricoMensagens } from '@/components/chat/cacheMensagens'; import StatusConversaBadge from '@/components/chat/StatusConversaBadge';
 import useNotasConversa from '@/components/chat/useNotasConversa';
+import useRolagemConversa from '@/components/chat/useRolagemConversa';
 import NotasConversaEditor from '@/components/chat/NotasConversaEditor';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
@@ -1092,8 +1093,9 @@ export default function BatePapo() {
         }
       }
       if (conversaAtualId && msgData?.conversa_id === conversaAtualId) {
-        // Scroll para o final após refetch
+        // Scroll para o final após refetch — somente se o usuário já estiver no fim
         setTimeout(() => {
+          if (!pertoDoFimRef.current) return;
           if (scrollAreaRef.current) {
             const viewport = scrollAreaRef.current.querySelector('[data-radix-scroll-area-viewport]');
             if (viewport) viewport.scrollTop = viewport.scrollHeight;
@@ -1334,45 +1336,24 @@ export default function BatePapo() {
   }, []);
 
   const scrollAreaRef = React.useRef(null);
-  const restaurarScrollHistoricoRef = React.useRef(null);
 
   const localizarMensagem = React.useMemo(
     () => criarLocalizarMensagem(queryClient, conversaSelecionadaId),
     [queryClient, conversaSelecionadaId]
   );
 
-  // Scroll automático para última mensagem
-  const fazerScrollParaFim = React.useCallback(() => {
-    if (scrollAreaRef.current) {
-      const viewport = scrollAreaRef.current.querySelector('[data-radix-scroll-area-viewport]');
-      if (viewport) {
-        // Usar requestAnimationFrame para garantir que o DOM foi atualizado
-        requestAnimationFrame(() => {
-          viewport.scrollTop = viewport.scrollHeight;
-        });
-      }
-    }
-  }, []);
-
-  React.useEffect(() => {
-    if (!mensagens.length) return;
-    const anterior = restaurarScrollHistoricoRef.current;
-    if (anterior && scrollAreaRef.current) {
-      const viewport = scrollAreaRef.current.querySelector('[data-radix-scroll-area-viewport]');
-      if (viewport) requestAnimationFrame(() => {
-        viewport.scrollTop = viewport.scrollHeight - anterior.scrollHeight + anterior.scrollTop;
-        restaurarScrollHistoricoRef.current = null;
-      });
-      return;
-    }
-    fazerScrollParaFim();
-  }, [mensagens, fazerScrollParaFim]);
+  // Rolagem do histórico: acompanha o fim só quando o usuário está no fim e
+  // guarda a posição de cada conversa para reabrir no mesmo ponto.
+  const { pertoDoFimRef, prepararCarregarAnteriores } = useRolagemConversa({
+    scrollAreaRef,
+    mensagens,
+    conversaId: conversaSelecionadaId,
+  });
 
   const carregarMensagensAnteriores = React.useCallback(() => {
-    const viewport = scrollAreaRef.current?.querySelector('[data-radix-scroll-area-viewport]');
-    if (viewport) restaurarScrollHistoricoRef.current = { scrollHeight: viewport.scrollHeight, scrollTop: viewport.scrollTop };
+    prepararCarregarAnteriores();
     setLimiteMensagens(v => v + 100);
-  }, []);
+  }, [prepararCarregarAnteriores]);
 
   // Ao abrir conversa, forçar refetch do histórico e forçar atualização de status
   React.useEffect(() => {
