@@ -4,13 +4,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
-import { nivelEfetivo, montarPlano, rotuloNivel } from './canaisWhatsappHelper';
+import { nivelEfetivo, montarPlano, rotuloNivel, perfilTemAcessoPadrao } from './canaisWhatsappHelper';
 import ExcluirCanalWhatsappButton from './ExcluirCanalWhatsappButton';
 
 // Canais de WhatsApp liberados para o usuário. Grava direto na permissão por
 // colaborador e conexão (mesma base usada pelo Bate-papo), permitindo liberar
-// um ou vários canais e bloquear os demais.
-export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, podeEditar = true, podeExcluir = false, onSelecaoChange }) {
+// um ou vários canais e bloquear os demais. Vendedor e parceiro começam com
+// todos desmarcados; colaboradores e administradores, com todos liberados.
+export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil, podeEditar = true, podeExcluir = false, onSelecaoChange }) {
   const [carregando, setCarregando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [conexoes, setConexoes] = useState([]);
@@ -18,16 +19,18 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, podeEd
   const [responsaveis, setResponsaveis] = useState({});
   const [erro, setErro] = useState('');
 
-  const irrestrito = Object.keys(mapa).length === 0;
+  const liberadoPorPadrao = perfilTemAcessoPadrao(perfil);
+  const semRegistros = Object.keys(mapa).length === 0;
+  const irrestrito = semRegistros && liberadoPorPadrao;
 
   const publicarSelecao = useCallback((lista, mapaAtual) => {
     if (!onSelecaoChange) return;
-    const livre = Object.keys(mapaAtual).length === 0;
+    const livre = Object.keys(mapaAtual).length === 0 && liberadoPorPadrao;
     onSelecaoChange({
       conexoes: lista.map((c) => c.id),
       selecionados: lista.filter((c) => nivelEfetivo(mapaAtual, c.id, livre) !== 'sem_acesso').map((c) => c.id),
     });
-  }, [onSelecaoChange]);
+  }, [onSelecaoChange, liberadoPorPadrao]);
 
   const carregar = useCallback(async () => {
     if (!empresaId) return;
@@ -70,7 +73,7 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, podeEd
 
   const alternar = async (conexao, ativo) => {
     if (!podeEditar || salvando || carregando) return;
-    const { desejado, plano } = montarPlano({ conexoes, mapa, alvoId: conexao.id, ativo });
+    const { desejado, plano } = montarPlano({ conexoes, mapa, alvoId: conexao.id, ativo, liberadoPorPadrao });
     setMapa(desejado);
     publicarSelecao(conexoes, desejado);
     // Novo usuário: a seleção é aplicada quando o convite for concluído.
@@ -123,6 +126,11 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, podeEd
       {irrestrito && (
         <p className="text-[11px] text-amber-700">
           Sem restrição: hoje este usuário acessa todos os canais. Desmarque um canal para bloqueá-lo.
+        </p>
+      )}
+      {semRegistros && !liberadoPorPadrao && (
+        <p className="text-[11px] text-slate-500">
+          Este perfil não tem acesso por padrão. Marque os canais que ele pode atender.
         </p>
       )}
       <div className="space-y-1.5">

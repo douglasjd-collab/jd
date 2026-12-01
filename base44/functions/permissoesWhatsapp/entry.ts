@@ -118,7 +118,8 @@ export default async function (req: Request): Promise<Response> {
         connection_id,
         connection_nome: conexao.nome || conexao.session_id || '',
         nivel_acesso,
-        responsavel_padrao: responsavel_padrao === true,
+        // Quando o campo não é enviado, o responsável padrão já gravado é mantido.
+        ...(responsavel_padrao === undefined ? {} : { responsavel_padrao: responsavel_padrao === true }),
         ativo: true,
         atualizado_por_id: user.id,
         atualizado_por_nome: user.full_name || user.email || '',

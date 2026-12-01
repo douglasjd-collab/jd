@@ -389,6 +389,7 @@ export default function UsuarioForm({ open, onOpenChange, usuario, onSubmit, isL
                       <CanaisWhatsappUsuario
                         colaboradorId={usuario?.id || null}
                         empresaId={usuario?.empresa_id || watch('empresa_id') || currentUser?.empresa_id || null}
+                        perfil={watch('perfil')}
                         podeEditar
                         podeExcluir={isMasterAdmin}
                         onSelecaoChange={onCanaisWhatsappChange}

@@ -1010,6 +1010,20 @@ export default function BatePapo() {
   const conversasRef = React.useRef(conversas);
   const notificadasRef = React.useRef(new Set()); // IDs já notificados — evita duplicatas
   const empresaIdRef = React.useRef(empresaId);
+  // Canais liberados para este usuário: o aviso do navegador nunca sai de um
+  // canal que ele não atende (quem atende Garanhuns não é avisado dos outros).
+  const conexoesPermitidasRef = React.useRef(null);
+  React.useEffect(() => {
+    if (!empresaId) return;
+    let ativo = true;
+    base44.functions.invoke('permissoesWhatsapp', { modo: 'minhas', empresa_id: empresaId })
+      .then(({ data }) => {
+        if (!ativo) return;
+        conexoesPermitidasRef.current = data?.irrestrito ? null : new Set(data?.conexoes_permitidas || []);
+      })
+      .catch(() => { /* sem permissões carregadas: mantém o comportamento anterior */ });
+    return () => { ativo = false; };
+  }, [empresaId]);
   React.useEffect(() => { conversaSelecionadaIdRef.current = conversaSelecionadaId; }, [conversaSelecionadaId]);
   React.useEffect(() => { conversasRef.current = conversas; }, [conversas]);
   React.useEffect(() => { empresaIdRef.current = empresaId; }, [empresaId]);
@@ -1119,6 +1133,9 @@ export default function BatePapo() {
 
         const notificar = (conversa) => {
           if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
+          // Canal não liberado para o usuário nunca gera aviso.
+          const permitidas = conexoesPermitidasRef.current;
+          if (permitidas && conversa?.connection_id && !permitidas.has(conversa.connection_id)) return;
           const nomeRemetente = conversa?.cliente_nome || conversa?.cliente_telefone || 'Cliente';
           const textoMsg = msgData.texto || '📎 Arquivo recebido';
           const notif = new Notification(`💬 ${nomeRemetente}`, {

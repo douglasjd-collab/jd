@@ -217,10 +217,31 @@ export default function Usuarios() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: async ({ id, data }) => {
+    mutationFn: async ({ id, data, canais }) => {
       const usuarioAntigo = usuarios.find(u => u.id === id);
       await base44.entities.Colaborador.update(id, data);
-      
+
+      // Canais de WhatsApp: grava o que ficou marcado no formulário. É isso que
+      // mantém o padrão desmarcado (vendedor/parceiro) valendo no acesso e nos avisos.
+      if (canais?.conexoes?.length && usuarioAntigo?.user_id && usuarioAntigo.user_id !== 'pending') {
+        try {
+          for (const connectionId of canais.conexoes) {
+            const liberado = canais.selecionados.includes(connectionId);
+            await base44.functions.invoke('permissoesWhatsapp', {
+              modo: 'salvar',
+              empresa_id: data.empresa_id || usuarioAntigo.empresa_id,
+              colaborador_id: id,
+              connection_id: connectionId,
+              nivel_acesso: liberado ? 'todas' : 'sem_acesso',
+              responsavel_padrao: liberado ? undefined : false,
+            });
+          }
+        } catch (e) {
+          console.warn('Canais de WhatsApp não aplicados:', e);
+          toast.error('Usuário salvo, mas os canais de WhatsApp não foram atualizados.');
+        }
+      }
+
       // Auditoria
       try {
         await base44.entities.LogAuditoria.create({
@@ -328,7 +349,7 @@ export default function Usuarios() {
       const dataToUpdate = { ...normalizedData };
       delete dataToUpdate.senha;
       
-      updateMutation.mutate({ id: selectedUsuario.id, data: dataToUpdate });
+      updateMutation.mutate({ id: selectedUsuario.id, data: dataToUpdate, canais: canaisWhatsapp });
     } else {
       // Novo usuário - chamar função backend
       setIsSubmitting(true);
