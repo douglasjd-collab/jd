@@ -6,8 +6,8 @@ const FONTES = {
   },
   jobs_consorcios: {
     nome: "Consórcios Digital / Jobs",
-    token: "https://api.consorcios.digital/v1/token",
-    cartas: "https://api.consorcios.digital/v1/jobs/vendas/cartas?adm=CI",
+    // API de Parceiros — autenticação por header X-API-Key (chave nos ajustes da conta).
+    contempladas: "https://jobs.consorcios.app/api/partners/v1/contempladas/",
   },
 };
 
@@ -79,40 +79,16 @@ async function carregarFragaBitello(tipo: "contemplados" | "desagios") {
   return data.map((item) => normalizaCarta(item, tipo));
 }
 
-let tokenJobsCache: { valor: string; expiraEm: number } | null = null;
+const PAGINA_JOBS = 2000;
+const MAX_PAGINAS_JOBS = 5;
 
-const primeiro = (item: any, campos: string[]) => {
-  for (const campo of campos) {
-    let valor = item;
-    for (const parte of campo.split(".")) valor = valor?.[parte];
-    if (valor !== undefined && valor !== null && texto(valor) !== "") return valor;
-  }
-  return undefined;
-};
-
-const extrairListaJobs = (data: any): any[] | null => {
-  if (Array.isArray(data)) return data;
-  const candidatos = [
-    data?.data, data?.cartas, data?.items, data?.results, data?.resultado, data?.dados,
-    data?.data?.cartas, data?.data?.items, data?.data?.results,
-  ];
-  return candidatos.find(Array.isArray) || null;
-};
-
+// API de Parceiros da Consórcios Digital / Jobs: uma linha por cota contemplada
+// disponível para revenda. Todos os valores chegam como texto ("R$ 1.234,56").
 const normalizaCartaJobs = (item: any, indice: number) => {
-  const codigo = texto(primeiro(item, [
-    "id", "codigo", "código", "id_carta", "idCarta", "numero", "grupo_cota",
-  ])) || String(indice + 1);
-  const valorCredito = num(primeiro(item, [
-    "valor_credito", "valorCredito", "credito", "crédito", "valor_carta",
-    "valorCarta", "credito_atual", "creditoAtual",
-  ]));
-  const entrada = num(primeiro(item, [
-    "entrada", "valor_entrada", "valorEntrada", "lance", "agio", "ágio",
-  ]));
-  const taxaOriginal = primeiro(item, [
-    "taxa", "taxa_percentual", "taxaPercentual", "percentual_taxa",
-  ]);
+  const codigo = texto(item?.cod) || String(indice + 1);
+  const valorCredito = num(item?.credito);
+  const entrada = num(item?.entrada);
+  const segmento = texto(item?.segmento) || "Outros";
 
   return {
     id: `jobs_consorcios:contemplados:${codigo}`,
@@ -120,109 +96,72 @@ const normalizaCartaJobs = (item: any, indice: number) => {
     fornecedor: "jobs_consorcios",
     fornecedor_nome: FONTES.jobs_consorcios.nome,
     origem: "contemplados",
-    categoria: texto(primeiro(item, [
-      "categoria", "tipo", "segmento", "bem", "tipo_bem", "tipoBem",
-    ])) || "Outros",
-    administradora: texto(primeiro(item, [
-      "administradora", "administradora_nome", "administradoraNome", "adm",
-    ])) || "Consórcios Digital",
-    administradora_img: texto(primeiro(item, [
-      "administradora_img", "administradoraImagem", "logo", "logo_url",
-    ])),
+    categoria: segmento,
+    segmento,
+    administradora: texto(item?.adm) || "Não informada",
+    administradora_img: "",
     valor_credito: valorCredito,
-    valor_credito_original: num(primeiro(item, [
-      "valor_credito_original", "valorCreditoOriginal", "credito_original",
-    ])) || valorCredito,
+    valor_credito_original: valorCredito,
     entrada_api: entrada,
     entrada_sem_comissao: entrada,
     percentual_comissao_entrada: 0,
+    percentual_entrada: num(item?.per_entrada),
     entrada,
-    parcelas: Math.max(0, Math.trunc(num(primeiro(item, [
-      "parcelas", "prazo", "parcelas_restantes", "parcelasRestantes",
-      "quantidade_parcelas", "quantidadeParcelas",
-    ])))),
-    valor_parcela: num(primeiro(item, [
-      "valor_parcela", "valorParcela", "parcela", "parcela_atual",
-    ])),
-    saldo_devedor: num(primeiro(item, [
-      "saldo_devedor", "saldoDevedor", "saldo", "saldo_atual",
-    ])),
-    taxa_transferencia: num(primeiro(item, [
-      "taxa_transferencia", "taxaTransferencia", "transferencia",
-    ])),
-    seguro: num(primeiro(item, ["seguro", "valor_seguro", "valorSeguro"])),
-    fundo: num(primeiro(item, ["fundo", "fundo_reserva", "fundoReserva"])),
-    prox_reajuste: primeiro(item, [
-      "prox_reajuste", "proximo_reajuste", "proximoReajuste",
-    ]) || null,
-    status: normalizaStatus(primeiro(item, [
-      "status", "situacao", "situação", "disponibilidade", "reserva",
-    ])),
-    disponibilidade_original: texto(primeiro(item, [
-      "status", "situacao", "situação", "disponibilidade", "reserva",
-    ])),
-    taxa: taxaOriginal === undefined ? null : num(taxaOriginal),
+    parcelas: Math.max(0, Math.trunc(num(item?.prazo))),
+    valor_parcela: num(item?.parcela),
+    saldo_devedor: num(item?.saldo_devedor),
+    taxa_transferencia: num(item?.transferencia),
+    seguro: 0,
+    fundo: 0,
+    prox_reajuste: null,
+    status: "disponivel",
+    disponibilidade_original: "Disponível para revenda",
+    taxa: null,
   };
 };
 
-async function obterTokenJobs() {
-  if (tokenJobsCache && tokenJobsCache.expiraEm > Date.now() + 30000) return tokenJobsCache.valor;
-
-  const username = Deno.env.get("CONSORCIOS_DIGITAL_USERNAME");
-  const password = Deno.env.get("CONSORCIOS_DIGITAL_PASSWORD");
-  if (!username || !password) {
-    throw new Error("Credenciais da Consórcios Digital não configuradas nos Secrets");
-  }
-
-  const response = await fetch(FONTES.jobs_consorcios.token, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Accept: "application/json",
-      "User-Agent": "JD-Promotora-CRM/1.0",
-    },
-    body: new URLSearchParams({ username, password }),
-    signal: AbortSignal.timeout(15000),
-    redirect: "follow",
-  });
-  const respostaTexto = await response.text();
-  if (!response.ok) {
-    // Inclui trecho do corpo na mensagem para diagnóstico (ex: 526 SSL, 401 credenciais)
-    const trecho = respostaTexto.substring(0, 200).replace(/\s+/g, " ").trim();
-    throw new Error(`Autenticação JOBS respondeu HTTP ${response.status}${trecho ? `: ${trecho}` : ""}`);
-  }
-
-  let data: any = respostaTexto;
-  try { data = JSON.parse(respostaTexto); } catch { /* token em texto puro */ }
-  const token = texto(
-    typeof data === "string" ? data :
-      data?.access_token || data?.token || data?.accessToken ||
-      data?.data?.access_token || data?.data?.token,
-  ).replace(/^Bearer\s+/i, "");
-
-  if (!token) throw new Error("A autenticação JOBS não retornou um token válido");
-  tokenJobsCache = { valor: token, expiraEm: Date.now() + 50 * 60 * 1000 };
-  return token;
-}
-
 async function carregarJobsConsorcios() {
-  const token = await obterTokenJobs();
-  const response = await fetch(FONTES.jobs_consorcios.cartas, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) {
-    if (response.status === 401 || response.status === 403) tokenJobsCache = null;
-    throw new Error(`Consórcios Digital / JOBS respondeu HTTP ${response.status}`);
+  const apiKey = Deno.env.get("JOBS_PARTNERS_API_KEY");
+  if (!apiKey) throw new Error("Credenciais da API de Parceiros (JOBS) não configuradas nos Secrets");
+
+  const recebidas: any[] = [];
+  let offset = 0;
+  let total = Number.POSITIVE_INFINITY;
+
+  for (let pagina = 0; pagina < MAX_PAGINAS_JOBS && offset < total; pagina++) {
+    const url = new URL(FONTES.jobs_consorcios.contempladas);
+    url.searchParams.set("limit", String(PAGINA_JOBS));
+    url.searchParams.set("offset", String(offset));
+
+    const response = await fetch(url.toString(), {
+      headers: { "X-API-Key": apiKey, Accept: "application/json" },
+      signal: AbortSignal.timeout(20000),
+    });
+
+    if (!response.ok) {
+      if (response.status === 401) throw new Error("Chave da API de Parceiros (JOBS) inválida ou de usuário inativo");
+      const detalhe = (await response.text().catch(() => "")).slice(0, 200).replace(/\s+/g, " ").trim();
+      throw new Error(`Consórcios Digital / JOBS respondeu HTTP ${response.status}${detalhe ? `: ${detalhe}` : ""}`);
+    }
+
+    const data = await response.json().catch(() => null);
+    const lista = Array.isArray(data?.results) ? data.results : null;
+    if (!lista) throw new Error("Formato da lista de contempladas da JOBS não reconhecido");
+
+    total = Number(data?.total_count ?? offset + lista.length) || offset + lista.length;
+    if (!lista.length) break;
+
+    recebidas.push(...lista);
+    offset += lista.length;
   }
 
-  const data = await response.json().catch(() => {
-    throw new Error("A Consórcios Digital / JOBS retornou uma resposta inválida");
-  });
-  const lista = extrairListaJobs(data);
-  if (!lista) throw new Error("Formato da lista de cartas da JOBS não reconhecido");
-  const normalizadas = lista.map(normalizaCartaJobs).filter((c) => c.valor_credito > 0);
-  if (lista.length && !normalizadas.length) throw new Error("A JOBS retornou registros, mas o formato do crédito não foi reconhecido. A consulta precisa ser revisada.");
+  const normalizadas = recebidas
+    .map((item, indice) => normalizaCartaJobs(item, indice))
+    .filter((c) => c.valor_credito > 0);
+
+  if (recebidas.length && !normalizadas.length) {
+    throw new Error("A JOBS retornou registros, mas o valor de crédito não foi reconhecido. A consulta precisa ser revisada.");
+  }
   return normalizadas;
 }
 
