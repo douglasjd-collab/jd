@@ -15,7 +15,14 @@ const num = (v: unknown) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : 0;
   const raw = (v ?? "").toString().trim().replace(/R\$|\s/g, "");
   if (!raw) return 0;
-  const normalizado = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw;
+  let normalizado = raw;
+  if (raw.includes(",")) {
+    // Formato brasileiro: "1.234,56"
+    normalizado = raw.replace(/\./g, "").replace(",", ".");
+  } else if (/^-?\d{1,3}(\.\d{3})+$/.test(raw)) {
+    // Ponto usado só como separador de milhar: "100.000"
+    normalizado = raw.replace(/\./g, "");
+  }
   const n = Number(normalizado.replace(/[^0-9.-]/g, ""));
   return Number.isFinite(n) ? n : 0;
 };
