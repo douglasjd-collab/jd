@@ -243,6 +243,10 @@ export default function Usuarios() {
       toast.success('Usuário atualizado com sucesso!');
       safeCloseForm();
     },
+    onError: (erro) => {
+      console.error('Erro ao atualizar usuário:', erro);
+      toast.error(`Não foi possível salvar: ${erro?.message || 'erro desconhecido'}`);
+    },
   });
 
   const deleteMutation = useMutation({

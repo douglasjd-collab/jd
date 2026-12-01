@@ -110,6 +110,18 @@ export default function UsuarioForm({ open, onOpenChange, usuario, onSubmit, isL
     } catch { /* silencioso */ } finally { setBuscandoCep(false); }
   };
 
+  // Validação silenciosa era o problema: o botão Salvar não fazia nada visível
+  // quando um campo obrigatório (em outra aba) estava vazio.
+  const rotulosCampos = { nome: 'Nome Completo', cpf_cnpj: 'CPF/CNPJ', email: 'E-mail', telefone: 'Telefone' };
+  const abaDoCampo = { nome: 'pessoal', cpf_cnpj: 'pessoal', email: 'pessoal', telefone: 'pessoal' };
+
+  const aoFalharValidacao = (erros) => {
+    const campos = Object.keys(erros || {});
+    if (!campos.length) return;
+    setActiveTab(abaDoCampo[campos[0]] || 'pessoal');
+    toast.error(`Preencha os campos obrigatórios: ${campos.map(c => rotulosCampos[c] || c).join(', ')}`);
+  };
+
   const handleFormSubmit = (data) => {
     const normalized = {
       ...data,
@@ -142,7 +154,7 @@ export default function UsuarioForm({ open, onOpenChange, usuario, onSubmit, isL
           )}
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(handleFormSubmit)} className="flex flex-col flex-1 min-h-0">
+        <form onSubmit={handleSubmit(handleFormSubmit, aoFalharValidacao)} className="flex flex-col flex-1 min-h-0">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0">
             <TabsList className="mx-6 mt-3 mb-2 flex-shrink-0 grid grid-cols-4 h-9">
               <TabsTrigger value="pessoal" className="text-xs gap-1">
@@ -194,6 +206,7 @@ export default function UsuarioForm({ open, onOpenChange, usuario, onSubmit, isL
                       placeholder="(00) 00000-0000"
                       onChange={(e) => setValue('telefone', formatPhone(e.target.value))}
                     />
+                    {errors.telefone && <p className="text-xs text-red-500 mt-1">Obrigatório</p>}
                   </FormField>
 
                   <FormField label="RG">
