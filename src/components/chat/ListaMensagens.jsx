@@ -58,7 +58,7 @@ export default function ListaMensagens({ onAdicionarNota, onEditarNota, onExclui
   const grupos = modoSelecao ? visiveis.map(msg => ({ type: 'mensagem', msg })) : agruparMensagens(visiveis);
 
   return (
-    <div className="space-y-3 pb-4">
+    <div className="space-y-3 pb-4 pl-4">
       {temMais && onCarregarAnteriores && (
         <div className="flex justify-center py-2">
           <Button variant="outline" size="sm" onClick={onCarregarAnteriores}>
