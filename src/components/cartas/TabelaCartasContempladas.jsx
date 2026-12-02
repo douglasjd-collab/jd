@@ -30,13 +30,14 @@ export default function TabelaCartasContempladas({ resultados, total, avisoVazio
               <th className="p-3 font-medium">Entrada</th>
               <th className="p-3 font-medium">Parcela</th>
               <th className="p-3 font-medium">Prazo</th>
+              <th className="p-3 font-medium whitespace-nowrap">Saldo devedor</th>
               <th className="p-3" />
             </tr>
           </thead>
           <tbody>
             {!resultados.length ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-slate-500">{avisoVazio}</td>
+                <td colSpan={9} className="p-8 text-center text-slate-500">{avisoVazio}</td>
               </tr>
             ) : (
               resultados.map((resultado) => {
@@ -62,6 +63,9 @@ export default function TabelaCartasContempladas({ resultados, total, avisoVazio
                     <td className="p-3 text-slate-700 whitespace-nowrap">{moneyBR(resultado.entrada)}</td>
                     <td className="p-3 text-slate-700 whitespace-nowrap">{moneyBR(resultado.valor_parcela)}</td>
                     <td className="p-3 text-slate-600 whitespace-nowrap">{resultado.parcelas || "—"} meses</td>
+                    <td className="p-3 font-semibold text-slate-800 whitespace-nowrap tabular-nums">
+                      {resultado.saldo_devedor == null ? "—" : moneyBR(resultado.saldo_devedor)}
+                    </td>
                     <td className="p-3 text-right">
                       <Button
                         size="sm"
