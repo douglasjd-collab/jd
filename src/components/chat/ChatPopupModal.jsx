@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 import { carregarMensagensConversa } from '@/components/chat/historicoAutorizado';
-import { conexoesDapiAtivas, conexaoPermitida, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
+import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -39,8 +39,8 @@ export default function ChatPopupModal({ open, onOpenChange, contato, empresaId,
       // Não encontrou: criar nova conversa se solicitado
       if (criarSeNaoExistir) {
         // Usa a conexão D-API liberada para o usuário (nunca uma de outra empresa/filial)
-        const conexoes = await conexoesDapiAtivas(empresaId);
-        const conexao = conexaoPermitida(conexoes, user);
+        const conexoes = await conexoesAutorizadas(empresaId);
+        const conexao = conexaoDapiPadrao(conexoes);
         const dadosCanal = dadosCanalDaConexao(conexao);
 
         const nova = await base44.entities.ConversaWhatsapp.create({

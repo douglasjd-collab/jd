@@ -1,39 +1,23 @@
 import { base44 } from '@/api/base44Client';
 
-// Nível de acesso do usuário por conexão de WhatsApp — é o mesmo mapa que a RLS
-// de conversas/mensagens e o backend consultam (User.whatsapp_permissoes_json).
-function mapaPermissoes(user) {
-  try {
-    const bruto = user?.whatsapp_permissoes_json ?? user?.data?.whatsapp_permissoes_json ?? '{}';
-    const obj = typeof bruto === 'string' ? JSON.parse(bruto || '{}') : bruto;
-    return obj && typeof obj === 'object' ? obj : {};
-  } catch (_) {
-    return {};
-  }
-}
-
-export async function conexoesDapiAtivas(empresaId) {
+// Canais que o usuário logado pode atender. A consulta vai pela função de
+// permissões (service role), que enxerga todas as conexões da empresa — a
+// leitura direta da entidade é bloqueada para quem não é administrador.
+export async function conexoesAutorizadas(empresaId) {
   if (!empresaId) return [];
-  const resp = await base44.entities.WhatsappConnection.filter(
-    { empresa_id: empresaId, provider_type: 'dapi', is_active: true },
-    '-created_date',
-    100
-  );
-  const lista = Array.isArray(resp) ? resp : (resp?.items || []);
-  return lista.filter((c) => c?.id);
+  const { data } = await base44.functions.invoke('permissoesWhatsapp', {
+    modo: 'minhas',
+    empresa_id: empresaId,
+  });
+  const lista = data?.conexoes || [];
+  return lista
+    .filter((c) => c?.id && c.provider_type !== 'evolution')
+    .map((c) => ({ ...c, is_active: true }));
 }
 
-// Sem nenhuma permissão gravada vale o comportamento anterior (qualquer
-// conexão); com permissões gravadas só entram as conexões liberadas para o
-// usuário — 'todas' primeiro, depois 'atribuidas'.
-export function conexaoPermitida(conexoes, user) {
-  const lista = conexoes || [];
-  const mapa = mapaPermissoes(user);
-  if (!Object.keys(mapa).length) return lista[0] || null;
-  const nivel = (c) => mapa[c.id] || 'sem_acesso';
-  return lista.find((c) => nivel(c) === 'todas')
-    || lista.find((c) => nivel(c) === 'atribuidas')
-    || null;
+// Canal D-API autorizado do usuário — é por ele que o CRM inicia conversas.
+export function conexaoDapiPadrao(conexoes) {
+  return (conexoes || []).find((c) => c.provider_type === 'dapi') || null;
 }
 
 export function dadosCanalDaConexao(conexao) {

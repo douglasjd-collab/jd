@@ -21,6 +21,7 @@ import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import BuscarMensagensBar from './BuscarMensagensBar';
 import GaleriaMidiasPanel from './galeria/GaleriaMidiasPanel';
+import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from './escolherConexaoWhatsapp';
 
 export default function ChatHeader({
   conversaSelecionada,
@@ -71,16 +72,11 @@ export default function ChatHeader({
     
     const buscarConexoes = async () => {
       try {
-        const todas = await base44.entities.WhatsappConnection.filter({
-          empresa_id: empresaId,
-          is_active: true
-        }, '-created_date', 50);
-        
-        const permitidas = (todas || []).filter(c => c.provider_type !== 'evolution');
-        setConexoesAtivas(permitidas);
-        
-        const dapi = permitidas.find(c => c.provider_type === 'dapi' && c.is_active);
-        setConexaoDapiAtiva(dapi || null);
+        // Somente os canais liberados para este usuário (a leitura direta da
+        // entidade é bloqueada para quem não é administrador).
+        const autorizadas = await conexoesAutorizadas(empresaId);
+        setConexoesAtivas(autorizadas);
+        setConexaoDapiAtiva(conexaoDapiPadrao(autorizadas));
       } catch (e) {
         console.error('Erro ao buscar conexões:', e.message);
       }
@@ -100,10 +96,27 @@ export default function ChatHeader({
       conversaSelecionada.provider === 'dapi' ||
       conversaSelecionada.provider_type === 'dapi' ||
       conversaSelecionada.tipo_conexao === 'dapi' ||
-      (conversaSelecionada.connection_id && conexaoDapiAtiva?.id === conversaSelecionada.connection_id);
+      !!(conversaSelecionada.connection_id && conexoesAtivas.some(c => c.id === conversaSelecionada.connection_id && c.provider_type === 'dapi'));
     
     setEhDapi(isDapi);
-  }, [conversaSelecionada, conexaoDapiAtiva]);
+  }, [conversaSelecionada, conexaoDapiAtiva, conexoesAtivas]);
+
+  // Conversa presa a um canal que o usuário não atende (canal removido ou de
+  // outra equipe) passa a responder pelo canal D-API autorizado dele ao abrir.
+  useEffect(() => {
+    if (!conversaSelecionada?.id || !conexaoDapiAtiva) return;
+    if (['meta_oficial', 'instagram'].includes(conversaSelecionada.tipo_conexao)) return;
+    const atual = conversaSelecionada.connection_id;
+    if (atual && conexoesAtivas.some(c => c.id === atual)) return;
+
+    const dados = dadosCanalDaConexao(conexaoDapiAtiva);
+    base44.entities.ConversaWhatsapp.update(conversaSelecionada.id, dados)
+      .then(() => {
+        setConversaSelecionada(prev => (prev?.id === conversaSelecionada.id ? { ...prev, ...dados } : prev));
+        queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', empresaId] });
+      })
+      .catch(() => {});
+  }, [conversaSelecionada?.id, conversaSelecionada?.connection_id, conexaoDapiAtiva?.id, conexoesAtivas.length]);
 
   // Resetar override ao trocar de conversa
   useEffect(() => {

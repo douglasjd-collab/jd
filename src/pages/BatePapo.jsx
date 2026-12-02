@@ -65,7 +65,7 @@ import MensagemItem from '@/components/chat/MensagemItem';
 import GrupoImagens from '@/components/chat/GrupoImagens';
 import ListaMensagens from '@/components/chat/ListaMensagens';
 import NovaConversaModal from '@/components/chat/NovaConversaModal';
-import { conexoesDapiAtivas, conexaoPermitida, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
+import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
 import EncaminharMensagensModal from '@/components/chat/EncaminharMensagensModal';
 import AvatarContato from '@/components/chat/AvatarContato';
 import TarefaFormModal from '@/components/tarefas/TarefaFormModal';
@@ -1162,9 +1162,9 @@ export default function BatePapo() {
   const criarConversaMutation = useMutation({
     mutationFn: async ({ telefone, nome }) => {
       // Novas conversas usam a D-API da conexão liberada para o usuário
-      const conexoes = await conexoesDapiAtivas(empresaId);
-      const conexao = conexaoPermitida(conexoes, user);
-      if (!conexao && conexoes.length) {
+      const conexoes = await conexoesAutorizadas(empresaId);
+      const conexao = conexaoDapiPadrao(conexoes);
+      if (!conexao) {
         throw new Error('Nenhum canal de WhatsApp liberado para o seu usuário. Solicite a liberação ao administrador.');
       }
       const dadosCanal = dadosCanalDaConexao(conexao);
