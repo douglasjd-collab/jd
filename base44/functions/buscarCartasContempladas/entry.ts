@@ -209,8 +209,10 @@ function combinarPorAdministradora(cartas: any[], maxCartas: number, alvo: numbe
   for (const carta of disponiveis) {
     const key = normalizeAdmin(carta.administradora || "");
     if (!key) continue;
-    if (!grupos.has(key)) grupos.set(key, []);
-    grupos.get(key)!.push(carta);
+    // Composições somente entre cartas da mesma administradora e do mesmo parceiro.
+    const chaveGrupo = `${key}|${carta.fornecedor || ""}`;
+    if (!grupos.has(chaveGrupo)) grupos.set(chaveGrupo, []);
+    grupos.get(chaveGrupo)!.push(carta);
   }
 
   const tolerancia = alvo > 0 ? Math.max(alvo * (toleranciaPct / 100), 1) : Infinity;
@@ -237,6 +239,8 @@ function combinarPorAdministradora(cartas: any[], maxCartas: number, alvo: numbe
     resultados.push({
       id: ordenadas.map((c) => c.id).sort().join("+"),
       administradora: ordenadas[0]?.administradora || "Não informada",
+      fornecedor: ordenadas[0]?.fornecedor || "",
+      fornecedor_nome: ordenadas[0]?.fornecedor_nome || "",
       quantidade_cartas: ordenadas.length,
       cartas: ordenadas,
       valor_credito: credito,
@@ -301,16 +305,26 @@ Deno.serve(async (req) => {
     const parcelaDesejada = Math.max(0, num(body?.parcela_desejada));
     const categoria = texto(body?.categoria).toLowerCase();
     const administradora = texto(body?.administradora).toLowerCase();
+    const parceiros = Array.isArray(body?.parceiros)
+      ? body.parceiros.map((p: unknown) => texto(p)).filter(Boolean)
+      : [];
+    const administradoras = Array.isArray(body?.administradoras)
+      ? body.administradoras.map((a: unknown) => normalizaTexto(texto(a))).filter(Boolean)
+      : [];
+    const fbAtiva = !parceiros.length || parceiros.includes("fraga_bitello");
+    const jobsAtiva = !parceiros.length || parceiros.includes("jobs_consorcios");
 
     const statusFontes: any[] = [];
     let cartas: any[] = [];
 
-    try {
-      const fb = await carregarFragaBitello(tipo);
-      cartas.push(...fb);
-      statusFontes.push({ fonte: "fraga_bitello", nome: "Fraga & Bitello", status: "conectada", quantidade: fb.length });
-    } catch (error) {
-      statusFontes.push({ fonte: "fraga_bitello", nome: "Fraga & Bitello", status: "erro", erro: error?.message || String(error), quantidade: 0 });
+    if (fbAtiva) {
+      try {
+        const fb = await carregarFragaBitello(tipo);
+        cartas.push(...fb);
+        statusFontes.push({ fonte: "fraga_bitello", nome: "Fraga & Bitello", status: "conectada", quantidade: fb.length });
+      } catch (error) {
+        statusFontes.push({ fonte: "fraga_bitello", nome: "Fraga & Bitello", status: "erro", erro: error?.message || String(error), quantidade: 0 });
+      }
     }
 
     // A Play Consórcios não disponibiliza API pública. Não tentamos um endpoint inexistente,
@@ -324,7 +338,7 @@ Deno.serve(async (req) => {
       detalhe: tipo === "contemplados" ? "Fonte via site — sem API pública" : "Deságios não disponíveis via API",
     });
 
-    if (tipo === "contemplados") {
+    if (tipo === "contemplados" && jobsAtiva) {
       try {
         const jobs = await carregarJobsConsorcios();
         cartas.push(...jobs);
@@ -346,7 +360,7 @@ Deno.serve(async (req) => {
           quantidade: 0,
         });
       }
-    } else {
+    } else if (tipo !== "contemplados") {
       statusFontes.push({
         fonte: "jobs_consorcios",
         nome: FONTES.jobs_consorcios.nome,
@@ -363,6 +377,23 @@ Deno.serve(async (req) => {
     if (administradora) {
       const adm = normalizaTexto(administradora);
       cartas = cartas.filter((c) => normalizaTexto(c.administradora || "").includes(adm));
+    }
+
+    // Opções do seletor de bancos/administradoras: sempre a partir da consulta completa.
+    // Nomes que só diferem em maiúsculas/minúsculas viram uma única opção.
+    const mapaAdministradoras = new Map<string, string>();
+    for (const carta of cartas) {
+      const nome = texto(carta.administradora);
+      if (!nome || nome === "Não informada") continue;
+      const chave = normalizaTexto(nome);
+      const atual = mapaAdministradoras.get(chave);
+      const ehCaixaAlta = nome === nome.toUpperCase();
+      if (!atual || (atual === atual.toUpperCase() && !ehCaixaAlta)) mapaAdministradoras.set(chave, nome);
+    }
+    const administradorasDisponiveis = [...mapaAdministradoras.values()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+
+    if (administradoras.length) {
+      cartas = cartas.filter((c) => administradoras.includes(normalizaTexto(c.administradora || "")));
     }
 
     const combinacoes = combinarPorAdministradora(cartas, maxCartas, creditoDesejado, toleranciaPct, parcelaDesejada);
@@ -399,6 +430,7 @@ Deno.serve(async (req) => {
       total_cartas_recebidas: cartas.length,
       total_combinacoes: combinacoes.length,
       fontes: statusFontes,
+      administradoras_disponiveis: administradorasDisponiveis,
       recomendacoes: {
         menor_entrada: porEntrada[0] || null,
         menor_parcela: porParcela[0] || null,
