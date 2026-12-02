@@ -86,8 +86,8 @@ async function carregarFragaBitello(tipo: "contemplados" | "desagios") {
   return data.map((item) => normalizaCarta(item, tipo));
 }
 
-const PAGINA_JOBS = 2000;
-const MAX_PAGINAS_JOBS = 5;
+const PAGINA_JOBS = 100;
+const MAX_PAGINAS_JOBS = 100;
 
 // API de Parceiros da Consórcios Digital / Jobs: uma linha por cota contemplada
 // disponível para revenda. Todos os valores chegam como texto ("R$ 1.234,56").
