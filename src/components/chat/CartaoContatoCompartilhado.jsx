@@ -15,6 +15,20 @@ const formatarTelefoneContato = (telefone) => {
   return telefone || '';
 };
 
+// O vCard compartilhado às vezes traz o celular sem o nono dígito.
+// Gera as variações para localizar a conversa já existente do contato.
+const variantesTelefone = (telefone) => {
+  const n = String(telefone || '').replace(/\D/g, '');
+  const variantes = new Set([n]);
+  if (n.length === 12 && n.startsWith('55') && /[6-9]/.test(n[4])) {
+    variantes.add(`${n.slice(0, 4)}9${n.slice(4)}`);
+  }
+  if (n.length === 13 && n.startsWith('55') && n[4] === '9') {
+    variantes.add(`${n.slice(0, 4)}${n.slice(5)}`);
+  }
+  return [...variantes].filter(Boolean);
+};
+
 const iniciaisDoNome = (nome) => {
   const partes = String(nome || '').trim().split(/\s+/).filter(Boolean);
   if (!partes.length) return '?';
@@ -44,21 +58,27 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
   const abrirConversa = async () => {
     if (!numLimpo) return;
     try {
-      const convs = await base44.entities.ConversaWhatsapp.filter({
-        cliente_telefone: numLimpo,
-        empresa_id: user?.empresa_id,
-      });
+      const variantes = variantesTelefone(numLimpo);
+      const convs = await base44.entities.ConversaWhatsapp.filter(
+        { cliente_telefone: { $in: variantes }, empresa_id: user?.empresa_id },
+        '-data_ultima_mensagem'
+      );
       if (convs.length > 0) {
+        // Prefere a conversa que já tem histórico, não uma vazia criada antes
+        const alvo = convs.find(c => c.data_ultima_mensagem) || convs[0];
         // Navegação interna: abre a conversa sem recarregar a página
-        navigate(`/BatePapo?conversa_id=${convs[0].id}`);
+        navigate(`/BatePapo?conversa_id=${alvo.id}`);
         return;
       }
       const conexao = conexaoDapiPadrao(await conexoesAutorizadas(user?.empresa_id));
       const novaConv = await base44.entities.ConversaWhatsapp.create({
         empresa_id: user?.empresa_id,
-        cliente_telefone: numLimpo,
+        // Salva sempre no formato completo (com o nono dígito)
+        cliente_telefone: variantes.sort((a, b) => b.length - a.length)[0] || numLimpo,
         cliente_nome: contato?.displayName,
         status: 'ativa',
+        // Entra no topo da lista do Bate-papo (ordenada pela última mensagem)
+        data_ultima_mensagem: new Date().toISOString(),
         ...dadosCanalDaConexao(conexao),
       });
       queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', user?.empresa_id] });
@@ -69,7 +89,7 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
   };
 
   return (
-    <div className="w-[268px] rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-[0_2px_8px_rgba(15,23,42,0.10)]">
+    <div className="w-[268px] max-w-full rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-[0_2px_8px_rgba(15,23,42,0.10)]">
       <div className="flex items-center gap-3 px-3.5 pt-3.5 pb-3">
         <div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200 flex items-center justify-center font-bold text-sm flex-shrink-0">
           {iniciaisDoNome(contato?.displayName)}
