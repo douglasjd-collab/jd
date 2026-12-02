@@ -1,5 +1,7 @@
 import React from 'react';
 import { MessageCircle, Copy, ChevronRight } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import { toast } from 'sonner';
 import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from './escolherConexaoWhatsapp';
@@ -24,6 +26,8 @@ const iniciaisDoNome = (nome) => {
 // Cartão de contato compartilhado no WhatsApp: avatar, nome, número com cópia
 // e atalho para abrir a conversa no CRM.
 export default function CartaoContatoCompartilhado({ contato, user }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const numLimpo = String(contato?.telefone || '').replace(/\D/g, '');
   const telFormatado = formatarTelefoneContato(contato?.telefone);
 
@@ -45,7 +49,8 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
         empresa_id: user?.empresa_id,
       });
       if (convs.length > 0) {
-        window.location.href = `/BatePapo?conversa_id=${convs[0].id}`;
+        // Navegação interna: abre a conversa sem recarregar a página
+        navigate(`/BatePapo?conversa_id=${convs[0].id}`);
         return;
       }
       const conexao = conexaoDapiPadrao(await conexoesAutorizadas(user?.empresa_id));
@@ -56,7 +61,8 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
         status: 'ativa',
         ...dadosCanalDaConexao(conexao),
       });
-      window.location.href = `/BatePapo?conversa_id=${novaConv.id}`;
+      queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', user?.empresa_id] });
+      navigate(`/BatePapo?conversa_id=${novaConv.id}`);
     } catch {
       toast.error('Erro ao abrir conversa');
     }

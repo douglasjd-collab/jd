@@ -956,6 +956,22 @@ export default function BatePapo() {
     }
   }, [conversas]);
 
+  // Abre a conversa pedida pela URL (botão "Conversar" do contato compartilhado)
+  // sem recarregar a página. Só troca uma vez por id, para não voltar a ela
+  // quando o usuário escolher outra conversa.
+  const conversaUrlAbertaRef = React.useRef(null);
+  useEffect(() => {
+    const conversaIdUrl = new URLSearchParams(location.search).get('conversa_id');
+    if (!conversaIdUrl) { conversaUrlAbertaRef.current = null; return; }
+    if (conversaUrlAbertaRef.current === conversaIdUrl) return;
+    const alvo = conversas.find(c => c.id === conversaIdUrl);
+    if (!alvo) return;
+    conversaUrlAbertaRef.current = conversaIdUrl;
+    if (conversaSelecionada?.id !== alvo.id) {
+      selecionarConversa(alvo, true, window.innerWidth < 1024);
+    }
+  }, [location.search, conversas]);
+
   // A assinatura de oportunidades fica centralizada em useOportunidadesConversa.
 
   // Real-time: atualizar lista de conversas quando chegar nova mensagem ou conversa criada
