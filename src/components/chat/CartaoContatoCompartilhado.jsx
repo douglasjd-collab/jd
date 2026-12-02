@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageCircle, Copy, ChevronRight } from 'lucide-react';
+import { MessageCircle, Copy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -59,18 +59,22 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
     if (!numLimpo) return;
     try {
       const variantes = variantesTelefone(numLimpo);
+      const canais = await conexoesAutorizadas(user?.empresa_id);
+      const ids = new Set(canais.map(c => c.id));
       const convs = await base44.entities.ConversaWhatsapp.filter(
         { cliente_telefone: { $in: variantes }, empresa_id: user?.empresa_id },
         '-data_ultima_mensagem'
       );
-      if (convs.length > 0) {
+      const permitidas = convs.filter(c => ids.has(c.connection_id));
+      if (permitidas.length > 0) {
         // Prefere a conversa que já tem histórico, não uma vazia criada antes
-        const alvo = convs.find(c => c.data_ultima_mensagem) || convs[0];
+        const alvo = permitidas.find(c => c.data_ultima_mensagem) || permitidas[0];
         // Navegação interna: abre a conversa sem recarregar a página
-        navigate(`/BatePapo?conversa_id=${alvo.id}`);
+        navigate('/BatePapo', { state: { atendimentoConversaId: alvo.id } });
         return;
       }
-      const conexao = conexaoDapiPadrao(await conexoesAutorizadas(user?.empresa_id));
+      const conexao = conexaoDapiPadrao(canais);
+      if (!conexao) return toast.error('Nenhum canal autorizado para iniciar a conversa.');
       const novaConv = await base44.entities.ConversaWhatsapp.create({
         empresa_id: user?.empresa_id,
         // Salva sempre no formato completo (com o nono dígito)
@@ -82,16 +86,16 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
         ...dadosCanalDaConexao(conexao),
       });
       queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', user?.empresa_id] });
-      navigate(`/BatePapo?conversa_id=${novaConv.id}`);
+      navigate('/BatePapo', { state: { atendimentoConversaId: novaConv.id } });
     } catch {
       toast.error('Erro ao abrir conversa');
     }
   };
 
   return (
-    <div className="w-[268px] max-w-full rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-[0_2px_8px_rgba(15,23,42,0.10)]">
-      <div className="flex items-center gap-3 px-3.5 pt-3.5 pb-3">
-        <div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200 flex items-center justify-center font-bold text-sm flex-shrink-0">
+    <div className="w-[210px] max-w-full">
+      <div className="flex items-center gap-2 px-1 py-2">
+        <div className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200 flex items-center justify-center font-bold text-sm flex-shrink-0">
           {iniciaisDoNome(contato?.displayName)}
         </div>
         <div className="min-w-0 flex-1">
@@ -116,11 +120,11 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
         type="button"
         onClick={abrirConversa}
         disabled={!numLimpo}
-        className="w-full flex items-center justify-center gap-2 py-2.5 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50 active:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        className="w-full flex items-center justify-start gap-2 px-1 py-1.5 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50 active:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
       >
         <MessageCircle className="w-4 h-4" />
         Conversar
-        <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+
       </button>
     </div>
   );
