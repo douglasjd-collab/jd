@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageCircle, Copy } from 'lucide-react';
+import { MessageSquareText, Copy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -115,16 +115,14 @@ export default function CartaoContatoCompartilhado({ contato, user }) {
           )}
         </div>
       </div>
-      <div className="h-px bg-slate-100" />
       <button
         type="button"
         onClick={abrirConversa}
         disabled={!numLimpo}
-        className="w-full flex items-center justify-start gap-2 px-1 py-1.5 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50 active:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        className="w-full flex items-center justify-center gap-2 rounded-full border border-black/10 px-3 py-2 text-[13px] font-semibold text-slate-900 hover:bg-emerald-50 active:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
       >
-        <MessageCircle className="w-4 h-4" />
-        Conversar
-
+        <MessageSquareText aria-hidden="true" className="w-4 h-4" />
+        Enviar mensagem
       </button>
     </div>
   );
