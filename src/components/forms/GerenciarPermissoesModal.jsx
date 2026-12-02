@@ -12,7 +12,7 @@ import { Loader2, ShieldCheck, ShieldX, ChevronDown } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { MENUS_PADRAO_PARCEIRO } from './permissoesPerfil';
+import { MENUS_PADRAO_PARCEIRO, CHAVES_FINANCEIRO_LIBERAVEIS } from './permissoesPerfil';
 
 // Estrutura de menus/submenus — espelha o Layout
 const MENU_ESTRUTURA = [
@@ -154,7 +154,9 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
   useEffect(() => {
     if (open && usuario) {
       if (usuario.perfil === 'parceiro') {
-        setSelecionados(MENUS_PADRAO_PARCEIRO);
+        const extras = (usuario.menus_permitidos || [])
+          .filter(k => CHAVES_FINANCEIRO_LIBERAVEIS.includes(k));
+        setSelecionados([...MENUS_PADRAO_PARCEIRO, ...extras]);
       } else if (!usuario.menus_permitidos || usuario.menus_permitidos.length === 0) {
         setSelecionados(TODAS_CHAVES);
       } else {
@@ -175,16 +177,27 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
     }
   }, [open, usuario]);
 
+  // Parceiro só alterna os itens liberáveis do Financeiro (Adiantamentos e Comissões Pagas).
+  const podeAlternar = (key) => !ehParceiro || CHAVES_FINANCEIRO_LIBERAVEIS.includes(key);
+
   const toggleItem = (key) => {
-    if (ehParceiro) return;
+    if (!podeAlternar(key)) return;
     setSelecionados(prev =>
       prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
     );
   };
 
   const toggleMenuInteiro = (menu) => {
-    if (ehParceiro) return;
     const chaves = chavesDoMenu(menu);
+    if (ehParceiro) {
+      const liberaveis = chaves.filter(k => CHAVES_FINANCEIRO_LIBERAVEIS.includes(k));
+      if (!liberaveis.length) return;
+      const todasMarcadas = liberaveis.every(k => selecionados.includes(k));
+      setSelecionados(prev => todasMarcadas
+        ? prev.filter(k => !liberaveis.includes(k))
+        : [...new Set([...prev, ...liberaveis])]);
+      return;
+    }
     const todasMarcadas = chaves.every(k => selecionados.includes(k));
     if (todasMarcadas) {
       setSelecionados(prev => prev.filter(k => !chaves.includes(k)));
@@ -213,7 +226,12 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
     try {
       const todosPermitidos = selecionados.length === TODAS_CHAVES.length;
       await base44.entities.Colaborador.update(usuario.id, {
-        menus_permitidos: ehParceiro ? MENUS_PADRAO_PARCEIRO : (todosPermitidos ? [] : selecionados),
+        menus_permitidos: ehParceiro
+          ? [
+              ...MENUS_PADRAO_PARCEIRO,
+              ...selecionados.filter(k => CHAVES_FINANCEIRO_LIBERAVEIS.includes(k)),
+            ]
+          : (todosPermitidos ? [] : selecionados),
       });
       toast.success('Permissões atualizadas com sucesso!');
       onSuccess?.();
@@ -256,7 +274,9 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
           {ehParceiro ? (
             <p className="mb-3 text-xs text-slate-600 bg-slate-100 rounded-lg px-3 py-2">
               Perfil <span className="font-semibold">parceiro</span> usa o padrão do sistema:
-              <span className="font-semibold"> apenas Meu Financeiro</span>. As demais opções ficam bloqueadas.
+              <span className="font-semibold"> Meu Financeiro</span>. No Financeiro você pode liberar
+              <span className="font-semibold"> Adiantamentos</span> e
+              <span className="font-semibold"> Comissões Pagas</span>; as demais opções ficam bloqueadas.
             </p>
           ) : (
             <div className="flex gap-2 mb-3">
@@ -288,7 +308,7 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
                         // indeterminate visual via data attribute
                         data-state={estado === 'parcial' ? 'indeterminate' : undefined}
                         onCheckedChange={() => toggleMenuInteiro(menu)}
-                        disabled={ehParceiro}
+                        disabled={ehParceiro && !chavesDoMenu(menu).some(k => CHAVES_FINANCEIRO_LIBERAVEIS.includes(k))}
                         className={cn("mt-0.5", estado === 'parcial' && "opacity-70")}
                       />
                       <div className="flex-1 min-w-0">
@@ -334,7 +354,7 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
                                 id={`perm-${sub.key}`}
                                 checked={permitido}
                                 onCheckedChange={() => toggleItem(sub.key)}
-                                disabled={ehParceiro}
+                                disabled={!podeAlternar(sub.key)}
                               />
                               <span className={cn(
                                 "text-sm",

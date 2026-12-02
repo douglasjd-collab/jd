@@ -393,6 +393,10 @@ export default function Layout({ children, currentPageName }) {
   const isGerente = user?.perfil === 'gerente';
 
   const ALL_ROLES = ['master', 'super_admin', 'admin', 'gerente', 'vendedor', 'colaborador', 'funcionario', 'colaborador_vendedor'];
+  // Financeiro: itens de gestão ficam com admin; Adiantamentos e Comissões Pagas
+  // também atendem vendedor e parceiro (cada um vê apenas os próprios registros).
+  const PERFIS_FINANCEIRO_GESTAO = ['master', 'super_admin', 'admin'];
+  const PERFIS_FINANCEIRO_COMISSOES = [...PERFIS_FINANCEIRO_GESTAO, 'vendedor', 'parceiro'];
 
   const menuItems = [
     { name: 'Dashboard', icon: LayoutDashboard, page: 'Dashboard', roles: [...ALL_ROLES, 'parceiro'] },
@@ -459,19 +463,19 @@ export default function Layout({ children, currentPageName }) {
     { 
       name: 'Financeiro', 
       icon: Wallet, 
-      roles: ['master', 'super_admin', 'admin'],
+      roles: PERFIS_FINANCEIRO_COMISSOES,
       submenu: [
-        { name: 'Dashboard Financeiro', page: 'RelatoriosFinanceiros' },
-        { name: 'Rentabilidade', page: 'RentabilidadeComissoes' },
-        { name: 'Contas Bancárias', page: 'ContasBancarias' },
-        { name: 'Movimentações Financeiras', page: 'Transacoes' },
-        { name: 'Receber Comissão', page: 'ReceberComissao' },
-        { name: 'Comissões Recebidas', page: 'ComissoesRecebidas' },
-        { name: 'Comissões a Pagar (Consórcio)', page: 'ComissoesPagar' },
+        { name: 'Dashboard Financeiro', page: 'RelatoriosFinanceiros', roles: PERFIS_FINANCEIRO_GESTAO },
+        { name: 'Rentabilidade', page: 'RentabilidadeComissoes', roles: PERFIS_FINANCEIRO_GESTAO },
+        { name: 'Contas Bancárias', page: 'ContasBancarias', roles: PERFIS_FINANCEIRO_GESTAO },
+        { name: 'Movimentações Financeiras', page: 'Transacoes', roles: PERFIS_FINANCEIRO_GESTAO },
+        { name: 'Receber Comissão', page: 'ReceberComissao', roles: PERFIS_FINANCEIRO_GESTAO },
+        { name: 'Comissões Recebidas', page: 'ComissoesRecebidas', roles: PERFIS_FINANCEIRO_GESTAO },
+        { name: 'Comissões a Pagar (Consórcio)', page: 'ComissoesPagar', roles: PERFIS_FINANCEIRO_GESTAO },
 
-        { name: 'Comissões a Pagar (Empréstimos)', page: 'ComissoesEmprestimos' },
-        { name: 'Adiantamentos', page: 'Adiantamentos' },
-        { name: 'Comissões Pagas', page: 'Saques' },
+        { name: 'Comissões a Pagar (Empréstimos)', page: 'ComissoesEmprestimos', roles: PERFIS_FINANCEIRO_GESTAO },
+        { name: 'Adiantamentos', page: 'Adiantamentos', roles: PERFIS_FINANCEIRO_COMISSOES },
+        { name: 'Comissões Pagas', page: 'Saques', roles: PERFIS_FINANCEIRO_COMISSOES },
       ]
     },
     { 
@@ -582,7 +586,11 @@ export default function Layout({ children, currentPageName }) {
 
   const filteredMenuItems = menuItems.filter(item => {
     const key = menuPermissaoKey[item.name];
-    if (userRole === 'parceiro' && key && MENUS_EXCLUSIVOS_GESTAO.includes(key)) return false;
+    // Menus de gestão ficam fora do perfil parceiro. Exceção: quando um submenu foi
+    // liberado explicitamente para ele (ex.: Financeiro > Adiantamentos / Comissões Pagas).
+    const submenuLiberadoParceiro = key && item.submenu
+      && item.submenu.some(sub => menus_permitidos.includes(`${key}:${sub.page.split('?')[0]}`));
+    if (userRole === 'parceiro' && key && MENUS_EXCLUSIVOS_GESTAO.includes(key) && !submenuLiberadoParceiro) return false;
     // Menu liberado explicitamente nas permissões do usuário tem prioridade sobre o perfil
     const liberadoPorPermissao = key && temPermissoesCustomizadas && (
       item.submenu
@@ -605,22 +613,19 @@ export default function Layout({ children, currentPageName }) {
     }
     return menus_permitidos.includes(key);
   }).map(item => {
-    // Filtrar submenus individualmente
-    if (
-      item.submenu &&
-      !isAdminRole &&
-      temPermissoesCustomizadas
-    ) {
-      const key = menuPermissaoKey[item.name];
-      if (key) {
-        return {
-          ...item,
-          submenu: item.submenu.filter(sub => isSubmenuPermitido(key, sub.page)),
-        };
+    if (!item.submenu) return item;
+    const key = menuPermissaoKey[item.name];
+    const submenu = item.submenu.filter(sub => {
+      // Submenu com perfis próprios (ex.: Financeiro) respeita o perfil do usuário
+      if (sub.roles && !sub.roles.includes(userRole)) return false;
+      // Filtrar submenus pelas permissões individuais
+      if (key && !isAdminRole && temPermissoesCustomizadas) {
+        return isSubmenuPermitido(key, sub.page);
       }
-    }
-    return item;
-  });
+      return true;
+    });
+    return { ...item, submenu };
+  }).filter(item => !item.submenu || item.submenu.length > 0);
 
   const toggleSubmenu = (name) => {
     setExpandedMenus(prev => ({ ...prev, [name]: !prev[name] }));
