@@ -155,7 +155,7 @@ Deno.serve(async (req) => {
       percentual_comissao_agente: dadosConvite?.percentual_comissao_agente || null,
       evolution_instance_name: dadosConvite?.evolution_instance_name || null,
       // Parceiro nasce com o padrão de menus do sistema (apenas Meu Financeiro)
-      ...(perfilDoConvite === 'parceiro' ? { menus_permitidos: ['meu_financeiro'] } : {}),
+      ...(perfilDoConvite === 'parceiro' ? { menus_permitidos: ["dashboard","consorcio:SimuladorEscolha","consorcio:HistoricoResultadoAssembleia","consorcio:CartasContempladas","tarefas","agenda","financeiro:Adiantamentos","financeiro:Saques","meu_financeiro"] } : {}),
     };
 
     // Gerente vinculado (se vendedor)
