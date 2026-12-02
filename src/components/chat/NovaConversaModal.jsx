@@ -5,31 +5,41 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2 } from 'lucide-react';
 
+// Formata DDD + número: 87 98127-5628 (celular) ou 87 8127-5628 (fixo)
+const formatarTelefone = (digitos) => {
+  const d = String(digitos || '').replace(/\D/g, '').slice(0, 11);
+  if (d.length <= 2) return d;
+  const ddd = d.slice(0, 2);
+  const resto = d.slice(2);
+  if (resto.length <= 4) return `${ddd} ${resto}`;
+  if (resto.length <= 8) return `${ddd} ${resto.slice(0, 4)}-${resto.slice(4)}`;
+  return `${ddd} ${resto.slice(0, 5)}-${resto.slice(5)}`;
+};
+
 export default function NovaConversaModal({ open, onOpenChange, onCriar, isLoading }) {
-  const [ddd, setDdd] = useState('');
-  const [numero, setNumero] = useState('');
+  const [telefone, setTelefone] = useState('');
   const [nome, setNome] = useState('');
+
+  const digitos = telefone.replace(/\D/g, '');
+  const valido = digitos.length >= 10;
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    
-    if (!ddd || !numero) {
+
+    if (!valido) {
       return;
     }
 
     // Limpar e formatar: +55 + DDD + Número
-    const dddLimpo = ddd.replace(/\D/g, '');
-    const numeroLimpo = numero.replace(/\D/g, '');
-    const telefoneCompleto = `55${dddLimpo}${numeroLimpo}`;
+    const telefoneCompleto = `55${digitos}`;
 
     onCriar({
       telefone: telefoneCompleto,
-      nome: nome || `Cliente ${dddLimpo}${numeroLimpo}`
+      nome: nome || `Cliente ${formatarTelefone(digitos)}`
     });
 
     // Limpar campos
-    setDdd('');
-    setNumero('');
+    setTelefone('');
     setNome('');
   };
 
@@ -63,35 +73,23 @@ export default function NovaConversaModal({ open, onOpenChange, onCriar, isLoadi
                 className="bg-slate-100 font-semibold text-center"
               />
             </div>
-            <div className="w-24 flex-shrink-0">
-              <Label className="mb-2 block text-xs text-slate-500">DDD</Label>
-              <Input
-                value={ddd}
-                onChange={(e) => setDdd(e.target.value.replace(/\D/g, '').substring(0, 2))}
-                placeholder="87"
-                maxLength={2}
-                required
-                disabled={isLoading}
-                className="text-center"
-              />
-            </div>
             <div className="flex-1">
-              <Label className="mb-2 block text-xs text-slate-500">Telefone</Label>
+              <Label className="mb-2 block text-xs text-slate-500">Telefone com DDD</Label>
               <Input
-                value={numero}
-                onChange={(e) => setNumero(e.target.value.replace(/\D/g, '').substring(0, 9))}
-                placeholder="98127-5628"
-                maxLength={9}
+                value={formatarTelefone(telefone)}
+                onChange={(e) => setTelefone(e.target.value.replace(/\D/g, '').slice(0, 11))}
+                placeholder="87 98127-5628"
+                inputMode="numeric"
                 required
                 disabled={isLoading}
               />
             </div>
           </div>
 
-          {ddd && numero && (
+          {valido && (
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
               <p className="text-xs text-blue-900 font-semibold">
-                Número completo: +55 {ddd} {numero}
+                Número completo: +55 {formatarTelefone(digitos)}
               </p>
             </div>
           )}
@@ -107,7 +105,7 @@ export default function NovaConversaModal({ open, onOpenChange, onCriar, isLoadi
             </Button>
             <Button
               type="submit"
-              disabled={!ddd || !numero || isLoading}
+              disabled={!valido || isLoading}
             >
               {isLoading ? (
                 <>
