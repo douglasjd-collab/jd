@@ -65,6 +65,7 @@ import MensagemItem from '@/components/chat/MensagemItem';
 import GrupoImagens from '@/components/chat/GrupoImagens';
 import ListaMensagens from '@/components/chat/ListaMensagens';
 import NovaConversaModal from '@/components/chat/NovaConversaModal';
+import { conexoesDapiAtivas, conexaoPermitida, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
 import EncaminharMensagensModal from '@/components/chat/EncaminharMensagensModal';
 import AvatarContato from '@/components/chat/AvatarContato';
 import TarefaFormModal from '@/components/tarefas/TarefaFormModal';
@@ -1160,26 +1161,13 @@ export default function BatePapo() {
 
   const criarConversaMutation = useMutation({
     mutationFn: async ({ telefone, nome }) => {
-      // Novas conversas devem usar a D-API por padrão (Evolution não está mais em uso)
-      let dadosCanal = { tipo_conexao: 'empresa' };
-      try {
-        const conexoesDapi = await base44.entities.WhatsappConnection.filter({
-          empresa_id: empresaId,
-          provider_type: 'dapi',
-          is_active: true
-        }, '-created_date', 1);
-        const conexaoDapi = conexoesDapi?.[0];
-        if (conexaoDapi) {
-          dadosCanal = {
-            tipo_conexao: 'dapi',
-            canal_origem: 'dapi',
-            provider: 'dapi',
-            instancia: conexaoDapi.session_id || 'D-API',
-            connection_id: conexaoDapi.id,
-            locked_provider: true,
-          };
-        }
-      } catch (_) {}
+      // Novas conversas usam a D-API da conexão liberada para o usuário
+      const conexoes = await conexoesDapiAtivas(empresaId);
+      const conexao = conexaoPermitida(conexoes, user);
+      if (!conexao && conexoes.length) {
+        throw new Error('Nenhum canal de WhatsApp liberado para o seu usuário. Solicite a liberação ao administrador.');
+      }
+      const dadosCanal = dadosCanalDaConexao(conexao);
 
       return await base44.entities.ConversaWhatsapp.create({
         empresa_id: empresaId,

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 import { carregarMensagensConversa } from '@/components/chat/historicoAutorizado';
+import { conexoesDapiAtivas, conexaoPermitida, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -37,25 +38,10 @@ export default function ChatPopupModal({ open, onOpenChange, contato, empresaId,
 
       // Não encontrou: criar nova conversa se solicitado
       if (criarSeNaoExistir) {
-        let dadosCanal = { tipo_conexao: 'empresa' };
-        try {
-          const conexoesDapi = await base44.entities.WhatsappConnection.filter({
-            empresa_id: empresaId,
-            provider_type: 'dapi',
-            is_active: true
-          }, '-created_date', 1);
-          const conexaoDapi = conexoesDapi?.[0];
-          if (conexaoDapi) {
-            dadosCanal = {
-              tipo_conexao: 'dapi',
-              canal_origem: 'dapi',
-              provider: 'dapi',
-              instancia: conexaoDapi.session_id || 'D-API',
-              connection_id: conexaoDapi.id,
-              locked_provider: true,
-            };
-          }
-        } catch (_) {}
+        // Usa a conexão D-API liberada para o usuário (nunca uma de outra empresa/filial)
+        const conexoes = await conexoesDapiAtivas(empresaId);
+        const conexao = conexaoPermitida(conexoes, user);
+        const dadosCanal = dadosCanalDaConexao(conexao);
 
         const nova = await base44.entities.ConversaWhatsapp.create({
           empresa_id: empresaId,
