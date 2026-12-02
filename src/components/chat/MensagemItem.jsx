@@ -4,6 +4,7 @@ import { Plus, FileText, Loader2, Download, FileAudio, Mic, X, Maximize2, Trash2
 import VideoMensagem from './VideoMensagem';
 import ImagemZoom from './ImagemZoom';
 import PdfMensagemDialog from '@/components/chat/PdfMensagemDialog';
+import CartaoContatoCompartilhado from './CartaoContatoCompartilhado';
 import FilaEnvioBadge from './FilaEnvioBadge';
 import ReacaoRapidaBar from './ReacaoRapidaBar';
 import { renderTextWithLinks } from '@/components/utils/renderTextWithLinks';
@@ -706,52 +707,9 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
       if (contatos.length > 0) {
         return (
           <div className="flex flex-col gap-3">
-            {contatos.map((contato, idx) => {
-              const numLimpo = (contato.telefone || '').replace(/\D/g, '');
-              let telFormatado = contato.telefone || '';
-              if (numLimpo.length === 13) {
-                telFormatado = `+${numLimpo.slice(0,2)} ${numLimpo.slice(2,4)} ${numLimpo.slice(4,9)}-${numLimpo.slice(9)}`;
-              } else if (numLimpo.length === 12) {
-                telFormatado = `+${numLimpo.slice(0,2)} ${numLimpo.slice(2,4)} ${numLimpo.slice(4,8)}-${numLimpo.slice(8)}`;
-              } else if (numLimpo.length === 11) {
-                telFormatado = `(${numLimpo.slice(0,2)}) ${numLimpo.slice(2,7)}-${numLimpo.slice(7)}`;
-              } else if (numLimpo.length === 10) {
-                telFormatado = `(${numLimpo.slice(0,2)}) ${numLimpo.slice(2,6)}-${numLimpo.slice(6)}`;
-              }
-              return (
-                <div key={idx} className={`flex flex-col w-64 rounded-xl overflow-hidden shadow-sm ${isVendedor ? 'bg-black/5 border border-black/10' : 'bg-white border border-slate-200'}`}>
-                  <div className={`flex items-center gap-3 p-3 ${isVendedor ? 'bg-black/5' : 'bg-slate-50 border-b border-slate-100'}`}>
-                    <div className="w-11 h-11 rounded-full bg-slate-300 flex items-center justify-center flex-shrink-0">
-                      <svg viewBox="0 0 24 24" className="w-7 h-7 text-slate-500 fill-current"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`font-semibold text-sm truncate ${isVendedor ? 'text-white' : 'text-slate-900'}`}>{contato.displayName}</p>
-                      {telFormatado && (
-                        <p className={`text-xs truncate ${isVendedor ? 'text-white/70' : 'text-slate-500'}`}>{telFormatado}</p>
-                      )}
-                    </div>
-                  </div>
-                  {numLimpo && (
-                    <button
-                      onClick={async () => {
-                        try {
-                          const convs = await base44.entities.ConversaWhatsapp.filter({ cliente_telefone: numLimpo, empresa_id: user?.empresa_id });
-                          if (convs.length > 0) {
-                            window.location.href = `/BatePapo?conversa_id=${convs[0].id}`;
-                          } else {
-                            const novaConv = await base44.entities.ConversaWhatsapp.create({ empresa_id: user?.empresa_id, cliente_telefone: numLimpo, cliente_nome: contato.displayName, status: 'ativa' });
-                            window.location.href = `/BatePapo?conversa_id=${novaConv.id}`;
-                          }
-                        } catch { toast.error('Erro ao abrir conversa'); }
-                      }}
-                      className={`w-full py-2.5 text-sm font-semibold border-t transition-colors ${isVendedor ? 'border-black/10 text-green-700 hover:bg-black/5' : 'border-slate-100 text-green-600 hover:bg-green-50'}`}
-                    >
-                      Conversar
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            {contatos.map((contato, idx) => (
+              <CartaoContatoCompartilhado key={idx} contato={contato} user={user} />
+            ))}
           </div>
         );
       }

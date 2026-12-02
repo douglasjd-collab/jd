@@ -1,0 +1,101 @@
+import React from 'react';
+import { MessageCircle, Copy, ChevronRight } from 'lucide-react';
+import { base44 } from '@/api/base44Client';
+import { toast } from 'sonner';
+import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from './escolherConexaoWhatsapp';
+
+const formatarTelefoneContato = (telefone) => {
+  const n = String(telefone || '').replace(/\D/g, '');
+  if (n.length === 13) return `+${n.slice(0, 2)} (${n.slice(2, 4)}) ${n.slice(4, 9)}-${n.slice(9)}`;
+  if (n.length === 12) return `+${n.slice(0, 2)} (${n.slice(2, 4)}) ${n.slice(4, 8)}-${n.slice(8)}`;
+  if (n.length === 11) return `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}`;
+  if (n.length === 10) return `(${n.slice(0, 2)}) ${n.slice(2, 6)}-${n.slice(6)}`;
+  return telefone || '';
+};
+
+const iniciaisDoNome = (nome) => {
+  const partes = String(nome || '').trim().split(/\s+/).filter(Boolean);
+  if (!partes.length) return '?';
+  const primeira = partes[0][0];
+  const ultima = partes.length > 1 ? partes[partes.length - 1][0] : '';
+  return `${primeira}${ultima}`.toUpperCase();
+};
+
+// Cartão de contato compartilhado no WhatsApp: avatar, nome, número com cópia
+// e atalho para abrir a conversa no CRM.
+export default function CartaoContatoCompartilhado({ contato, user }) {
+  const numLimpo = String(contato?.telefone || '').replace(/\D/g, '');
+  const telFormatado = formatarTelefoneContato(contato?.telefone);
+
+  const copiarNumero = async () => {
+    if (!telFormatado) return;
+    try {
+      await navigator.clipboard.writeText(telFormatado);
+      toast.success('Número copiado');
+    } catch {
+      toast.error('Não foi possível copiar o número');
+    }
+  };
+
+  const abrirConversa = async () => {
+    if (!numLimpo) return;
+    try {
+      const convs = await base44.entities.ConversaWhatsapp.filter({
+        cliente_telefone: numLimpo,
+        empresa_id: user?.empresa_id,
+      });
+      if (convs.length > 0) {
+        window.location.href = `/BatePapo?conversa_id=${convs[0].id}`;
+        return;
+      }
+      const conexao = conexaoDapiPadrao(await conexoesAutorizadas(user?.empresa_id));
+      const novaConv = await base44.entities.ConversaWhatsapp.create({
+        empresa_id: user?.empresa_id,
+        cliente_telefone: numLimpo,
+        cliente_nome: contato?.displayName,
+        status: 'ativa',
+        ...dadosCanalDaConexao(conexao),
+      });
+      window.location.href = `/BatePapo?conversa_id=${novaConv.id}`;
+    } catch {
+      toast.error('Erro ao abrir conversa');
+    }
+  };
+
+  return (
+    <div className="w-[268px] rounded-2xl overflow-hidden bg-white border border-slate-200 shadow-[0_2px_8px_rgba(15,23,42,0.10)]">
+      <div className="flex items-center gap-3 px-3.5 pt-3.5 pb-3">
+        <div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200 flex items-center justify-center font-bold text-sm flex-shrink-0">
+          {iniciaisDoNome(contato?.displayName)}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold text-[13.5px] leading-tight text-slate-900 truncate">
+            {contato?.displayName}
+          </p>
+          {telFormatado && (
+            <button
+              type="button"
+              onClick={copiarNumero}
+              title="Copiar número"
+              className="group inline-flex items-center gap-1.5 max-w-full mt-0.5"
+            >
+              <span className="text-[12px] text-slate-500 truncate">{telFormatado}</span>
+              <Copy className="w-3 h-3 text-slate-400 group-hover:text-emerald-600 flex-shrink-0" />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="h-px bg-slate-100" />
+      <button
+        type="button"
+        onClick={abrirConversa}
+        disabled={!numLimpo}
+        className="w-full flex items-center justify-center gap-2 py-2.5 text-[13px] font-semibold text-emerald-700 hover:bg-emerald-50 active:bg-emerald-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        <MessageCircle className="w-4 h-4" />
+        Conversar
+        <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+      </button>
+    </div>
+  );
+}
