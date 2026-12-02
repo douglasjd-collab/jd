@@ -584,7 +584,6 @@ export default function Layout({ children, currentPageName }) {
   const acessoIndividual = ['parceiro', 'vendedor'].includes(userRole);
   const filteredMenuItems = menuItems.filter(item => {
     const key = menuPermissaoKey[item.name];
-    if (acessoIndividual && key === 'financeiro' && !temPermissoesCustomizadas) return false;
     // Menu liberado explicitamente nas permissões do usuário tem prioridade sobre o perfil
     const liberadoPorPermissao = key && temPermissoesCustomizadas && (
       item.submenu
@@ -910,7 +909,7 @@ export default function Layout({ children, currentPageName }) {
           <ErrorBoundary>
             {['parceiro', 'vendedor'].includes(userRole)
               && menuItems.find(item => item.name === 'Financeiro')?.submenu.some(sub => sub.page === currentPageName)
-              && !(temPermissoesCustomizadas && isSubmenuPermitido('financeiro', currentPageName))
+              && !isSubmenuPermitido('financeiro', currentPageName)
               ? <p>Acesso restrito. Solicite a liberação ao administrador.</p>
               : children}
           </ErrorBoundary>
