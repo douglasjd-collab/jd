@@ -66,6 +66,7 @@ export default function VincularUsuarioModal({ open, onOpenChange, usuario, empr
 
       if (existentes?.length) {
         console.log('Atualizando colaborador existente:', existentes[0].id);
+        if (existentes[0].perfil === perfil) delete dados.menus_permitidos;
         await base44.entities.Colaborador.update(existentes[0].id, dados);
       } else {
         console.log('Criando novo colaborador');

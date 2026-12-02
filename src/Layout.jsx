@@ -1,4 +1,4 @@
-import { CHAVES_FINANCEIRO_LIBERAVEIS } from './components/forms/permissoesPerfil';
+import { permissoesEfetivas } from './components/forms/permissoesPerfil';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { createPageUrl } from './utils';
@@ -566,7 +566,7 @@ export default function Layout({ children, currentPageName }) {
     'Financiamentos': 'financiamento_veiculos',
   };
 
-  const menus_permitidos = user?.menus_permitidos || [];
+  const menus_permitidos = permissoesEfetivas(user?.perfil, user?.menus_permitidos || []);
   const temPermissoesCustomizadas = menus_permitidos.length > 0;
 
   // Verifica se uma chave de submenu está liberada (formato 'menuKey:page')
@@ -575,24 +575,16 @@ export default function Layout({ children, currentPageName }) {
     // Normaliza: remove query string (ex: 'NovaVenda?tipo=consorcio' → 'NovaVenda')
     const pageNormalizado = subPage.split('?')[0];
     const subKey = `${menuKey}:${pageNormalizado}`;
-    return menus_permitidos.includes(subKey);
+    return menus_permitidos.includes(subKey) || menus_permitidos.includes(menuKey);
   };
 
   const userRole = user?.perfil || 'vendedor';
   const isAdminRole = ['master', 'super_admin', 'admin'].includes(userRole);
 
-  // Menus de gestão são exclusivos de master/admin: nunca aparecem para o parceiro,
-  // mesmo que exista uma permissão antiga salva no cadastro dele.
-  const MENUS_EXCLUSIVOS_GESTAO = ['financeiro', 'cadastros', 'importacao', 'configuracoes', 'funcionarios'];
-
+  const acessoIndividual = ['parceiro', 'vendedor'].includes(userRole);
   const filteredMenuItems = menuItems.filter(item => {
     const key = menuPermissaoKey[item.name];
-    // Menus de gestão ficam fora do perfil parceiro. Exceção: quando um submenu foi
-    // liberado explicitamente para ele (ex.: Financeiro > Adiantamentos / Comissões Pagas).
-    if (key === 'financeiro' && ['parceiro', 'vendedor'].includes(userRole)) {
-      return CHAVES_FINANCEIRO_LIBERAVEIS.some(chave => menus_permitidos.includes(chave));
-    }
-    if (userRole === 'parceiro' && MENUS_EXCLUSIVOS_GESTAO.includes(key)) return false;
+    if (acessoIndividual && key === 'financeiro' && !temPermissoesCustomizadas) return false;
     // Menu liberado explicitamente nas permissões do usuário tem prioridade sobre o perfil
     const liberadoPorPermissao = key && temPermissoesCustomizadas && (
       item.submenu
@@ -605,7 +597,7 @@ export default function Layout({ children, currentPageName }) {
     // Admin/master/super_admin/gerente/vendedor nunca são bloqueados por permissões customizadas
     if (isAdminRole) return true;
     // Meu Financeiro e Meus Dados são sempre visíveis para parceiro
-    if (userRole === 'parceiro' && (item.name === 'Meu Financeiro' || item.name === 'Meus Dados')) return true;
+    if (userRole === 'parceiro' && item.name === 'Meus Dados') return true;
     // Se não há permissões customizadas, libera tudo
     if (!temPermissoesCustomizadas) return true;
     if (!key) return true;
@@ -619,7 +611,7 @@ export default function Layout({ children, currentPageName }) {
     const key = menuPermissaoKey[item.name];
     const submenu = item.submenu.filter(sub => {
       // Submenu com perfis próprios (ex.: Financeiro) respeita o perfil do usuário
-      if (sub.roles && !sub.roles.includes(userRole)) return false;
+      if (!(acessoIndividual && temPermissoesCustomizadas && key && isSubmenuPermitido(key, sub.page)) && sub.roles && !sub.roles.includes(userRole)) return false;
       // Filtrar submenus pelas permissões individuais
       if (key && !isAdminRole && temPermissoesCustomizadas) {
         return isSubmenuPermitido(key, sub.page);
@@ -918,8 +910,7 @@ export default function Layout({ children, currentPageName }) {
           <ErrorBoundary>
             {['parceiro', 'vendedor'].includes(userRole)
               && menuItems.find(item => item.name === 'Financeiro')?.submenu.some(sub => sub.page === currentPageName)
-              && !(CHAVES_FINANCEIRO_LIBERAVEIS.includes('financeiro:' + currentPageName)
-                && menus_permitidos.includes('financeiro:' + currentPageName))
+              && !(temPermissoesCustomizadas && isSubmenuPermitido('financeiro', currentPageName))
               ? <p>Acesso restrito. Solicite a liberação ao administrador.</p>
               : children}
           </ErrorBoundary>
