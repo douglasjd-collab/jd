@@ -1,3 +1,4 @@
+import { CHAVES_FINANCEIRO_LIBERAVEIS } from './components/forms/permissoesPerfil';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { createPageUrl } from './utils';
@@ -588,9 +589,10 @@ export default function Layout({ children, currentPageName }) {
     const key = menuPermissaoKey[item.name];
     // Menus de gestão ficam fora do perfil parceiro. Exceção: quando um submenu foi
     // liberado explicitamente para ele (ex.: Financeiro > Adiantamentos / Comissões Pagas).
-    const submenuLiberadoParceiro = key && item.submenu
-      && item.submenu.some(sub => menus_permitidos.includes(`${key}:${sub.page.split('?')[0]}`));
-    if (userRole === 'parceiro' && key && MENUS_EXCLUSIVOS_GESTAO.includes(key) && !submenuLiberadoParceiro) return false;
+    if (key === 'financeiro' && ['parceiro', 'vendedor'].includes(userRole)) {
+      return CHAVES_FINANCEIRO_LIBERAVEIS.some(chave => menus_permitidos.includes(chave));
+    }
+    if (userRole === 'parceiro' && MENUS_EXCLUSIVOS_GESTAO.includes(key)) return false;
     // Menu liberado explicitamente nas permissões do usuário tem prioridade sobre o perfil
     const liberadoPorPermissao = key && temPermissoesCustomizadas && (
       item.submenu
@@ -914,7 +916,12 @@ export default function Layout({ children, currentPageName }) {
       <main className={cn("lg:ml-72 min-h-screen", darkMode && "bg-slate-900")}>
         <div className="p-4 lg:p-8">
           <ErrorBoundary>
-            {children}
+            {['parceiro', 'vendedor'].includes(userRole)
+              && menuItems.find(item => item.name === 'Financeiro')?.submenu.some(sub => sub.page === currentPageName)
+              && !(CHAVES_FINANCEIRO_LIBERAVEIS.includes('financeiro:' + currentPageName)
+                && menus_permitidos.includes('financeiro:' + currentPageName))
+              ? <p>Acesso restrito. Solicite a liberação ao administrador.</p>
+              : children}
           </ErrorBoundary>
         </div>
       </main>

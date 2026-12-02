@@ -7,6 +7,6 @@ export const CHAVES_FINANCEIRO_LIBERAVEIS = ['financeiro:Adiantamentos', 'financ
 
 export function menusPadraoDoPerfil(perfil) {
   return perfil === 'parceiro'
-    ? [...MENUS_PADRAO_PARCEIRO, ...CHAVES_FINANCEIRO_LIBERAVEIS]
+    ? [...MENUS_PADRAO_PARCEIRO]
     : null;
 }

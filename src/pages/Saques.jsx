@@ -715,7 +715,7 @@ export default function Saques() {
 
   const { data: contasBancarias = [] } = useQuery({
     queryKey: ['contas-bancarias-saques', empresaId],
-    enabled: userLoaded && !!empresaId,
+    enabled: userLoaded && isMaster && !!empresaId,
     queryFn: () => base44.entities.ContaBancaria.filter({ empresa_id: empresaId, status: 'ativa' }),
   });
 

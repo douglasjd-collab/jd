@@ -151,6 +151,12 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
   // Parceiro usa o conjunto padrão do sistema: as demais opções ficam bloqueadas.
   const ehParceiro = usuario?.perfil === 'parceiro';
 
+  const ehVendedor = usuario?.perfil === 'vendedor';
+  const podeAlternar = (key) => {
+    if (ehParceiro || (ehVendedor && key.startsWith('financeiro:'))) return CHAVES_FINANCEIRO_LIBERAVEIS.includes(key);
+    return true;
+  };
+
   useEffect(() => {
     if (open && usuario) {
       if (usuario.perfil === 'parceiro') {
@@ -158,7 +164,7 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
           .filter(k => CHAVES_FINANCEIRO_LIBERAVEIS.includes(k));
         setSelecionados([...MENUS_PADRAO_PARCEIRO, ...extras]);
       } else if (!usuario.menus_permitidos || usuario.menus_permitidos.length === 0) {
-        setSelecionados(TODAS_CHAVES);
+        setSelecionados(TODAS_CHAVES.filter(k => podeAlternar(k) && !(ehVendedor && k.startsWith('financeiro:'))));
       } else {
         // Compatibilidade: se veio chave antiga sem submenu (ex: 'emprestimos'),
         // expandir para todas as sub-chaves desse menu
@@ -171,14 +177,14 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
             expandidas.push(k);
           }
         });
-        setSelecionados(expandidas);
+        setSelecionados(expandidas.filter(podeAlternar));
       }
       setExpandidos({});
     }
   }, [open, usuario]);
 
   // Parceiro só alterna os itens liberáveis do Financeiro (Adiantamentos e Comissões Pagas).
-  const podeAlternar = (key) => !ehParceiro || CHAVES_FINANCEIRO_LIBERAVEIS.includes(key);
+
 
   const toggleItem = (key) => {
     if (!podeAlternar(key)) return;
@@ -188,7 +194,7 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
   };
 
   const toggleMenuInteiro = (menu) => {
-    const chaves = chavesDoMenu(menu);
+    const chaves = chavesDoMenu(menu).filter(podeAlternar);
     if (ehParceiro) {
       const liberaveis = chaves.filter(k => CHAVES_FINANCEIRO_LIBERAVEIS.includes(k));
       if (!liberaveis.length) return;
@@ -207,14 +213,14 @@ export default function GerenciarPermissoesModal({ open, onOpenChange, usuario, 
   };
 
   const estadoMenu = (menu) => {
-    const chaves = chavesDoMenu(menu);
+    const chaves = chavesDoMenu(menu).filter(podeAlternar);
     const qtd = chaves.filter(k => selecionados.includes(k)).length;
     if (qtd === 0) return 'nenhum';
     if (qtd === chaves.length) return 'todos';
     return 'parcial';
   };
 
-  const marcarTodos = () => { if (!ehParceiro) setSelecionados(TODAS_CHAVES); };
+  const marcarTodos = () => { if (!ehParceiro) setSelecionados(TODAS_CHAVES.filter(podeAlternar)); };
   const desmarcarTodos = () => { if (!ehParceiro) setSelecionados([]); };
 
   const toggleExpandido = (key) => {
