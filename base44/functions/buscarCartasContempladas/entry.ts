@@ -90,7 +90,8 @@ const PAGINA_JOBS = 100;
 const MAX_PAGINAS_JOBS = 100;
 
 // API de Parceiros da Consórcios Digital / Jobs: uma linha por cota contemplada
-// disponível para revenda. Todos os valores chegam como texto ("R$ 1.234,56").
+// disponível para revenda. Os valores chegam como texto numérico ("121442.83"),
+// autenticados pelo header X-API-Key.
 const normalizaCartaJobs = (item: any, indice: number) => {
   const codigo = texto(item?.cod) || String(indice + 1);
   const valorCredito = num(item?.credito);
