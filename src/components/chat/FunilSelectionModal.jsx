@@ -9,6 +9,11 @@ import { base44 } from '@/api/base44Client';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 
+const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+function centavos(valor) {
+  return valor == null || valor === '' ? '' : String(Math.round(Number(valor) * 100));
+}
+
 export default function FunilSelectionModal({
   open,
   onOpenChange,
@@ -24,8 +29,8 @@ export default function FunilSelectionModal({
   const [etapas, setEtapas] = useState([]);
   const [loading, setLoading] = useState(false);
   const [salvando, setSalvando] = useState(false);
-  const [valor, setValor] = useState(existingOportunidade?.valor_estimado?.toString() || '');
-  const [vendedorId, setVendedorId] = useState(existingOportunidade?.vendedor_id || '');
+  const [valor, setValor] = useState(centavos(existingOportunidade?.valor_estimado));
+  const [vendedorId, setVendedorId] = useState('');
   const [vendedores, setVendedores] = useState([]);
   const [previsaoFechamento, setPrevisaoFechamento] = useState(
     existingOportunidade?.data_fechamento_prevista || ''
@@ -35,8 +40,10 @@ export default function FunilSelectionModal({
   React.useEffect(() => {
     if (!open || !empresaId) return;
 
-    setVendedorId(existingOportunidade?.vendedor_id || '');
-    setValor(existingOportunidade?.valor_estimado?.toString() || '');
+    setFunilSelecionado(existingOportunidade?.produto || '');
+    setEtapaSelecionada(existingOportunidade?.etapa_id || '');
+    setVendedorId('');
+    setValor(centavos(existingOportunidade?.valor_estimado));
     setPrevisaoFechamento(existingOportunidade?.data_fechamento_prevista || '');
 
     const carregarFunis = async () => {
@@ -65,12 +72,7 @@ export default function FunilSelectionModal({
         try {
           const me = await base44.auth.me();
           setCurrentUser(me);
-          if (!existingOportunidade?.vendedor_id) {
-            const colabAtual = vendedoresFiltrados.find(c => c.user_id === me.id);
-            if (colabAtual) {
-              setVendedorId(colabAtual.id);
-            }
-          }
+
         } catch {}
       } catch (e) {
         toast.error('Erro ao carregar funis: ' + e.message);
@@ -103,8 +105,12 @@ export default function FunilSelectionModal({
       const etapaData = etapas.find(e => e.id === etapaSelecionada);
 
       // Determinar vendedor (selecionado ou atual)
-      let vendedorSelecionado = vendedores.find(v => v.id === vendedorId);
-      let vIdFinal = vendedorId;
+      const atualId = existingOportunidade?.vendedor_id || contato?.responsavel_id;
+      const idEscolhido = vendedorId || atualId;
+      let vendedorSelecionado = vendedores.find(v => v.id === idEscolhido || v.user_id === idEscolhido);
+      if (!vendedorSelecionado && idEscolhido) vendedorSelecionado = { id: idEscolhido, nome: existingOportunidade?.vendedor_nome || contato?.responsavel_nome, foto_perfil: existingOportunidade?.foto_perfil_responsavel };
+      if (!vendedorSelecionado && currentUser) vendedorSelecionado = vendedores.find(v => v.user_id === currentUser.id);
+      let vIdFinal = vendedorSelecionado?.id;
       let vNomeFinal = '';
       let vFotoFinal = '';
 
@@ -124,7 +130,7 @@ export default function FunilSelectionModal({
         return;
       }
 
-      const valorNumerico = parseFloat(String(valor).replace(/[^\d.,]/g, '').replace(',', '.')) || 0;
+      const valorNumerico = Number(valor) / 100;
 
       if (existingOportunidade) {
         await base44.entities.Oportunidade.update(existingOportunidade.id, {
@@ -182,21 +188,22 @@ export default function FunilSelectionModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="sm:max-w-xl max-h-[90dvh] overflow-y-auto text-[#10353C]">
         <DialogHeader>
           <DialogTitle>
-            {existingOportunidade ? 'Mover para outra etapa' : 'Lançar no Funil de Vendas'}
+            {existingOportunidade ? 'Mover para outra etapa' : 'Adicionar cliente ao funil'}
           </DialogTitle>
+          <p className="text-sm text-slate-600">Escolha onde o cliente entra no processo de vendas.</p>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
-          <div className="text-sm text-slate-600">
+          <div className="w-fit rounded-xl bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
             <strong>Contato:</strong> {nomeContato}{telefoneContato ? ` — ${telefoneContato}` : ''}
           </div>
 
-          {/* Seleção de Funil */}
+          <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label className="text-xs font-semibold">Qual Funil?</Label>
+            <Label className="text-xs font-semibold">Funil de vendas</Label>
             <Select value={funilSelecionado} onValueChange={(valor) => {
               setFunilSelecionado(valor);
               setEtapaSelecionada(''); // Resetar etapa ao mudar funil
@@ -215,9 +222,9 @@ export default function FunilSelectionModal({
           </div>
 
           {/* Seleção de Etapa */}
-          {funilSelecionado && (
+          
             <div className="space-y-2">
-              <Label className="text-xs font-semibold">Qual Etapa?</Label>
+              <Label className="text-xs font-semibold">{existingOportunidade ? 'Etapa' : 'Etapa inicial'}</Label>
               <Select value={etapaSelecionada} onValueChange={setEtapaSelecionada} disabled={loading || etapasDoFunil.length === 0}>
                 <SelectTrigger>
                   <SelectValue placeholder="Escolha uma etapa..." />
@@ -237,29 +244,32 @@ export default function FunilSelectionModal({
                 </SelectContent>
               </Select>
             </div>
-          )}
+          </div>
 
           {/* Valor */}
           <div className="space-y-2">
-            <Label className="text-xs font-semibold">Valor</Label>
+            <Label className="text-xs font-semibold" htmlFor="valor-oportunidade">Valor da oportunidade</Label>
             <Input
               type="text"
-              inputMode="decimal"
-              placeholder="0,00"
-              value={valor}
-              onChange={e => setValor(e.target.value)}
+              id="valor-oportunidade"
+              className="h-12 text-lg font-semibold focus-visible:ring-emerald-500"
+              inputMode="numeric"
+              placeholder="R$ 0,00"
+              value={valor ? moeda.format(Number(valor) / 100) : ''}
+              onChange={e => setValor(e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
               disabled={salvando}
             />
           </div>
 
           {/* Vendedor */}
           <div className="space-y-2">
-            <Label className="text-xs font-semibold">Vendedor</Label>
-            <Select value={vendedorId} onValueChange={setVendedorId} disabled={loading || salvando}>
+            <Label className="text-xs font-semibold">Responsável</Label>
+            <Select value={vendedorId || 'atual'} onValueChange={id => setVendedorId(id === 'atual' ? '' : id)} disabled={loading || salvando}>
               <SelectTrigger>
                 <SelectValue placeholder="Selecione um vendedor..." />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="atual">Manter responsável atual</SelectItem>
                 {vendedores.map(v => (
                   <SelectItem key={v.id} value={v.id}>
                     {v.nome} {v.perfil ? `(${v.perfil})` : ''}
@@ -287,11 +297,11 @@ export default function FunilSelectionModal({
           </Button>
           <Button 
             onClick={handleSalvar} 
-            disabled={!funilSelecionado || !etapaSelecionada || salvando || loading || !vendedorId}
-            className="bg-blue-600 hover:bg-blue-700"
+            disabled={!funilSelecionado || !etapaSelecionada || salvando || loading}
+            className="bg-emerald-600 hover:bg-emerald-700"
           >
             {salvando ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-            {existingOportunidade ? 'Mover' : 'Lançar'}
+            {existingOportunidade ? 'Salvar alteração' : 'Salvar ação'}
           </Button>
         </DialogFooter>
       </DialogContent>
