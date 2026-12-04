@@ -19,6 +19,9 @@ import OportunidadeAbaHistorico from './OportunidadeAbaHistorico';
 import OportunidadeAbaSimulacoes from './OportunidadeAbaSimulacoes';
 import OportunidadeAbaBatePapo from './OportunidadeAbaBatePapo';
 import OportunidadeAbaIA from './OportunidadeAbaIA';
+import OportunidadeFinanciamentoDetalhes from './OportunidadeFinanciamentoDetalhes';
+import OportunidadeAbaSimulacoesFinanciamento from './OportunidadeAbaSimulacoesFinanciamento';
+import { ehFinanciamento } from '@/components/funil/financiamentoCampos';
 
 const formatCurrency = (v) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
@@ -224,9 +227,18 @@ export default function OportunidadeModal({ open, onOpenChange, oportunidadeId, 
 
             {/* CONTEÚDO */}
             <div className="flex-1 overflow-y-auto bg-white">
-              {aba === 'detalhes' && (
+              {aba === 'detalhes' && (ehFinanciamento(oportunidade) ? (
+                <OportunidadeFinanciamentoDetalhes
+                  oportunidade={oportunidade}
+                  colaboradores={colaboradores}
+                  etapas={etapas}
+                  currentUser={currentUser}
+                  onUpdate={handleUpdateOportunidade}
+                  cliente={cliente}
+                />
+              ) : (
                 <OportunidadeAbaDetalhes oportunidade={oportunidade} colaboradores={colaboradores} etapas={etapas} currentUser={currentUser} onUpdate={handleUpdateOportunidade} cliente={cliente} />
-              )}
+              ))}
               {aba === 'comentarios' && (
                 <OportunidadeAbaComentarios oportunidade={oportunidade} currentUser={currentUser} colaboradores={colaboradores} />
               )}
@@ -239,9 +251,11 @@ export default function OportunidadeModal({ open, onOpenChange, oportunidadeId, 
               {aba === 'historico' && (
                 <OportunidadeAbaHistorico oportunidade={oportunidade} movimentacoes={movimentacoes} comentarios={comentarios} />
               )}
-              {aba === 'simulacoes' && (
+              {aba === 'simulacoes' && (ehFinanciamento(oportunidade) ? (
+                <OportunidadeAbaSimulacoesFinanciamento oportunidade={oportunidade} currentUser={currentUser} />
+              ) : (
                 <OportunidadeAbaSimulacoes oportunidade={oportunidade} />
-              )}
+              ))}
               {aba === 'batePapo' && (
                 <OportunidadeAbaBatePapo oportunidade={oportunidade} currentUser={currentUser} />
               )}

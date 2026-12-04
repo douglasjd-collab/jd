@@ -1,0 +1,45 @@
+{
+  "name": "Retornos Financiamento (5 min)",
+  "description": "Notifica os respons\u00e1veis do funil de financiamento de ve\u00edculos no hor\u00e1rio do retorno e 30 minutos antes, e envia o resumo de retornos vencidos \u00e0s 08h, 10h, 13h e 16h de Bras\u00edlia.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "*/5 * * * *",
+      "one_time_date": null,
+      "timezone": "America/Sao_Paulo",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "retornos_financiamento_5_min",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "notificar_retornos": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "notificarRetornosFinanciamento",
+            "args": {}
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Notificar retornos do financiamento",
+            "description": "Na hora, 30 min antes e resumo de vencidos"
+          }
+        }
+      }
+    ]
+  }
+}

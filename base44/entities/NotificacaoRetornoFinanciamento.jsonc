@@ -1,0 +1,124 @@
+{
+  "name": "NotificacaoRetornoFinanciamento",
+  "type": "object",
+  "description": "Hist\u00f3rico e controle de envio das notifica\u00e7\u00f5es de retorno do funil de financiamento (na hora, 30 minutos antes e resumo de vencidos). A chave evita duplicidade por oportunidade, prazo e destinat\u00e1rio.",
+  "properties": {
+    "empresa_id": {
+      "type": "string",
+      "description": "ID da empresa"
+    },
+    "oportunidade_id": {
+      "type": "string",
+      "description": "ID da oportunidade"
+    },
+    "destinatario_id": {
+      "type": "string",
+      "description": "ID do colaborador destinat\u00e1rio"
+    },
+    "destinatario_nome": {
+      "type": "string",
+      "description": "Nome do destinat\u00e1rio"
+    },
+    "destinatario_telefone": {
+      "type": "string",
+      "description": "Telefone do destinat\u00e1rio"
+    },
+    "tipo": {
+      "type": "string",
+      "enum": [
+        "na_hora",
+        "trinta_minutos",
+        "resumo_vencidos"
+      ],
+      "description": "Tipo da notifica\u00e7\u00e3o",
+      "enumColors": [
+        "red",
+        "yellow",
+        "blue"
+      ]
+    },
+    "chave": {
+      "type": "string",
+      "description": "Chave \u00fanica de deduplica\u00e7\u00e3o (tipo:oportunidade:prazo:destinat\u00e1rio ou tipo:destinat\u00e1rio:data:hora)"
+    },
+    "retorno_em": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Prazo de retorno que originou a notifica\u00e7\u00e3o"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendente",
+        "enviada",
+        "erro",
+        "cancelada"
+      ],
+      "default": "pendente",
+      "description": "Situa\u00e7\u00e3o do envio",
+      "enumColors": [
+        "gray",
+        "green",
+        "red",
+        "gray"
+      ]
+    },
+    "tentativas": {
+      "type": "number",
+      "default": 0,
+      "description": "Quantidade de tentativas de envio"
+    },
+    "ultimo_erro": {
+      "type": "string",
+      "description": "\u00daltimo erro de envio"
+    },
+    "enviada_em": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data/hora do envio com sucesso"
+    },
+    "connection_id": {
+      "type": "string",
+      "description": "ID da conex\u00e3o WhatsApp usada no envio"
+    },
+    "mensagem": {
+      "type": "string",
+      "description": "Texto enviado (para auditoria)"
+    }
+  },
+  "required": [
+    "empresa_id",
+    "tipo",
+    "chave",
+    "status"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "data.empresa_id": "{{user.data.empresa_id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

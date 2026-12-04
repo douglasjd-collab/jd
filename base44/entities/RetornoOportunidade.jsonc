@@ -1,0 +1,131 @@
+{
+  "name": "RetornoOportunidade",
+  "type": "object",
+  "description": "Registro de cada retorno (contato) feito sobre uma oportunidade do funil de financiamento, com autor, resultado, observa\u00e7\u00f5es e pr\u00f3ximo prazo.",
+  "properties": {
+    "empresa_id": {
+      "type": "string",
+      "description": "ID da empresa"
+    },
+    "oportunidade_id": {
+      "type": "string",
+      "description": "ID da oportunidade"
+    },
+    "autor_id": {
+      "type": "string",
+      "description": "ID do usu\u00e1rio que registrou o retorno"
+    },
+    "autor_nome": {
+      "type": "string",
+      "description": "Nome do usu\u00e1rio que registrou o retorno"
+    },
+    "data_retorno": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data e hora do retorno (instante UTC)"
+    },
+    "resultado": {
+      "type": "string",
+      "enum": [
+        "contato_realizado",
+        "sem_resposta",
+        "negociacao",
+        "proposta_enviada",
+        "documentacao_pendente",
+        "credito_aprovado",
+        "credito_reprovado",
+        "reagendado",
+        "outro"
+      ],
+      "description": "Resultado do retorno",
+      "enumColors": [
+        "blue",
+        "gray",
+        "purple",
+        "blue",
+        "yellow",
+        "green",
+        "red",
+        "gray",
+        "gray"
+      ]
+    },
+    "observacoes": {
+      "type": "string",
+      "description": "Observa\u00e7\u00f5es do retorno"
+    },
+    "proximo_prazo": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Pr\u00f3ximo prazo combinado (instante UTC)"
+    },
+    "etapa_sugerida_id": {
+      "type": "string",
+      "description": "ID da etapa sugerida no registro"
+    },
+    "etapa_sugerida_nome": {
+      "type": "string",
+      "description": "Nome da etapa sugerida no registro"
+    },
+    "etapa_aplicada": {
+      "type": "boolean",
+      "default": false,
+      "description": "Se a etapa sugerida foi aplicada \u00e0 oportunidade"
+    }
+  },
+  "required": [
+    "empresa_id",
+    "oportunidade_id",
+    "data_retorno"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "data.empresa_id": "{{user.data.empresa_id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "$or": [
+        {
+          "data.empresa_id": "{{user.data.empresa_id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.empresa_id": "{{user.data.empresa_id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.empresa_id": "{{user.data.empresa_id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

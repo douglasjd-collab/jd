@@ -48,6 +48,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import ClienteSearchModal from '@/components/forms/ClienteSearchModal';
 import { carregarPaginas, correspondeResponsavel, idsResponsaveis, produtoDaOportunidade, correspondeBusca, correspondeRapido } from '@/components/funil/filtrosFunil';
+import OportunidadeCardFinanciamento from '@/components/funil/OportunidadeCardFinanciamento';
+import FinanciamentoFiltros, { correspondeFiltroFinanciamento } from '@/components/funil/FinanciamentoFiltros';
+import RegistrarRetornoModal from '@/components/funil/RegistrarRetornoModal';
+import ReagendarRetornoModal from '@/components/funil/ReagendarRetornoModal';
+import { PRODUTO_FINANCIAMENTO, ehFinanciamento } from '@/components/funil/financiamentoCampos';
 
 export default function FunilVendas() {
   const navigate = useNavigate();
@@ -78,6 +83,9 @@ export default function FunilVendas() {
   const [configAlertasOpen, setConfigAlertasOpen] = useState(false);
   const [abaSelecionada, setAbaSelecionada] = useState('funil'); // 'funil' | 'relatorio'
   const [painelIAOportunidade, setPainelIAOportunidade] = useState(null);
+  const [filtroFin, setFiltroFin] = useState(null);
+  const [retornoOportunidade, setRetornoOportunidade] = useState(null);
+  const [reagendarOportunidade, setReagendarOportunidade] = useState(null);
 
   const { data: currentUserFull } = useQuery({
     queryKey: ['current-user-full', currentUser?.id],
@@ -756,7 +764,8 @@ export default function FunilVendas() {
   const filteredOportunidades = oportunidadesDoVendedor.filter(o =>
     (filterProduto === 'todos' || produtoOportunidade(o) === filterProduto) &&
     correspondeBusca(o, searchCard) &&
-    correspondeRapido(o, filtroRapido, etapas)
+    correspondeRapido(o, filtroRapido, etapas) &&
+    (filterProduto !== PRODUTO_FINANCIAMENTO || correspondeFiltroFinanciamento(o, filtroFin, currentUser))
   );
 
   const limparFiltros = () => {
@@ -765,6 +774,7 @@ export default function FunilVendas() {
     setFilterProduto('todos');
     setFiltroRapido(null);
     setSearchCard('');
+    setFiltroFin(null);
   };
 
   const calcularIndicadores = (etapaId) => {
@@ -789,6 +799,14 @@ export default function FunilVendas() {
   const getInitials = (name = '') => {
     const parts = name.trim().split(/\s+/).filter(Boolean);
     return (parts[0]?.[0] || '') + (parts[1]?.[0] || '');
+  };
+
+  // Responsáveis exibidos no card do financiamento (principal + adicionais).
+  const responsaveisDaOportunidade = (o) => {
+    let nomes = [];
+    try { nomes = JSON.parse(o?.responsaveis_nomes || '[]'); } catch { nomes = []; }
+    return [...new Set([o?.vendedor_nome, ...(Array.isArray(nomes) ? nomes : [])].filter(Boolean))]
+      .map((nome, i) => ({ id: `${o.id}-resp-${i}`, nome }));
   };
 
   // Produtos únicos: das etapas (funis criados) + das oportunidades existentes
@@ -1029,7 +1047,17 @@ export default function FunilVendas() {
         ))}
       </div>
 
-      {(filterVisao !== 'todos' || filterVendedor !== 'todos' || filterProduto !== 'todos' || filtroRapido || searchCard) && (
+      {filterProduto === PRODUTO_FINANCIAMENTO && (
+        <FinanciamentoFiltros
+          oportunidades={oportunidadesDoVendedor.filter(
+            (o) => produtoOportunidade(o) === PRODUTO_FINANCIAMENTO && correspondeBusca(o, searchCard)
+          )}
+          filtro={filtroFin}
+          onChange={setFiltroFin}
+        />
+      )}
+
+      {(filterVisao !== 'todos' || filterVendedor !== 'todos' || filterProduto !== 'todos' || filtroRapido || filtroFin || searchCard) && (
         <div className="flex items-center gap-3 text-sm text-slate-500">
           <span>{filteredOportunidades.length} oportunidades com os filtros selecionados</span>
           <Button variant="outline" size="sm" onClick={limparFiltros}>Limpar filtros</Button>
@@ -1219,6 +1247,16 @@ export default function FunilVendas() {
                                   </span>
                                 </div>
                                 <RatingFollowUpResumo oportunidade={oport} />
+                                {ehFinanciamento(oport) && (
+                                  <OportunidadeCardFinanciamento
+                                    oportunidade={oport}
+                                    responsaveis={responsaveisDaOportunidade(oport)}
+                                    onConversar={() => setChatFunilOportunidade(oport)}
+                                    onReagendar={() => setReagendarOportunidade(oport)}
+                                    onEditar={() => setOportunidadeModalId(oport.id)}
+                                    onRegistrarRetorno={() => setRetornoOportunidade(oport)}
+                                  />
+                                )}
                                 {prioridadeLabel && <div className="mb-1.5">{prioridadeLabel}</div>}
                                 {preFechamentoAtivo && (
                                   <div className="mb-2 p-2 bg-purple-100 rounded-lg border border-purple-300 text-xs text-purple-800">
@@ -1796,6 +1834,22 @@ export default function FunilVendas() {
           onOportunidadeChanged={() => queryClient.invalidateQueries({ queryKey: ['oportunidades'] })}
         />
       )}
+
+      <RegistrarRetornoModal
+        open={!!retornoOportunidade}
+        onOpenChange={(v) => { if (!v) setRetornoOportunidade(null); }}
+        oportunidade={retornoOportunidade}
+        etapas={etapas}
+        currentUser={currentUser}
+        onSaved={() => setRetornoOportunidade(null)}
+      />
+
+      <ReagendarRetornoModal
+        open={!!reagendarOportunidade}
+        onOpenChange={(v) => { if (!v) setReagendarOportunidade(null); }}
+        oportunidade={reagendarOportunidade}
+        onSaved={() => setReagendarOportunidade(null)}
+      />
 
       <ConfiguracaoAlertasPreFechamento
         open={configAlertasOpen}

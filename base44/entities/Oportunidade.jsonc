@@ -163,10 +163,99 @@
       "type": "string",
       "description": "Observa\u00e7\u00f5es sobre a oportunidade"
     },
+    "motivo_perda": {
+      "type": "string",
+      "description": "Motivo da perda ou da reprova\u00e7\u00e3o de cr\u00e9dito"
+    },
     "data_fechamento_prevista": {
       "type": "string",
       "format": "date",
-      "description": "Previs\u00e3o de fechamento"
+      "description": "Previs\u00e3o de fechamento (registros antigos, sem hora)"
+    },
+    "proximo_retorno_em": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Pr\u00f3ximo retorno com data e hora (instante UTC; exibido em Bras\u00edlia). \u00c9 a previs\u00e3o de fechamento do funil de financiamento"
+    },
+    "ultimo_retorno_em": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data/hora do \u00faltimo retorno registrado"
+    },
+    "ultimo_retorno_resultado": {
+      "type": "string",
+      "description": "Resultado do \u00faltimo retorno registrado"
+    },
+    "fin_operacao": {
+      "type": "string",
+      "enum": [
+        "financiamento",
+        "egv"
+      ],
+      "description": "[FINANCIAMENTO] Opera\u00e7\u00e3o: financiamento de ve\u00edculo ou EGV (empr\u00e9stimo com garantia de ve\u00edculo)",
+      "enumColors": [
+        "blue",
+        "purple"
+      ]
+    },
+    "fin_categoria": {
+      "type": "string",
+      "enum": [
+        "carro",
+        "moto",
+        "caminhao"
+      ],
+      "description": "[FINANCIAMENTO] Categoria do ve\u00edculo",
+      "enumColors": [
+        "blue",
+        "purple",
+        "yellow"
+      ]
+    },
+    "fin_placa": {
+      "type": "string",
+      "description": "[FINANCIAMENTO] Placa do ve\u00edculo (opcional)"
+    },
+    "fin_marca": {
+      "type": "string",
+      "description": "[FINANCIAMENTO] Marca do ve\u00edculo"
+    },
+    "fin_modelo": {
+      "type": "string",
+      "description": "[FINANCIAMENTO] Modelo do ve\u00edculo"
+    },
+    "fin_ano_fabricacao": {
+      "type": "number",
+      "description": "[FINANCIAMENTO] Ano de fabrica\u00e7\u00e3o"
+    },
+    "fin_ano_modelo": {
+      "type": "number",
+      "description": "[FINANCIAMENTO] Ano do modelo (opcional)"
+    },
+    "fin_versao": {
+      "type": "string",
+      "description": "[FINANCIAMENTO] Vers\u00e3o do ve\u00edculo (opcional)"
+    },
+    "fin_valor_veiculo": {
+      "type": "number",
+      "description": "[FINANCIAMENTO] Valor do ve\u00edculo em BRL"
+    },
+    "fin_valor_entrada": {
+      "type": "number",
+      "description": "[FINANCIAMENTO] Entrada em BRL (aceita zero, n\u00e3o pode exceder o valor do ve\u00edculo)"
+    },
+    "fin_credito_pretendido": {
+      "type": "number",
+      "description": "[EGV] Cr\u00e9dito pretendido em BRL (substitui a entrada)"
+    },
+    "fin_valor_oportunidade": {
+      "type": "number",
+      "description": "[FINANCIAMENTO] Valor da oportunidade calculado: valor do ve\u00edculo menos entrada (financiamento) ou cr\u00e9dito pretendido (EGV)"
+    },
+    "fin_aviso_30min": {
+      "type": "boolean",
+      "default": true,
+      "description": "[FINANCIAMENTO] Avisar os respons\u00e1veis 30 minutos antes do retorno, al\u00e9m do aviso na hora"
     },
     "data_pre_fechamento": {
       "type": "string",
