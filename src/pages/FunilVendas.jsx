@@ -26,7 +26,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Plus, MoreHorizontal, Pencil, Eye, DollarSign, Calendar, User, TrendingUp, Filter, UserCheck, MoveHorizontal, Trash2, MessageCircle, X, Search, Loader2, Settings2, Users, Globe, AlertTriangle, Clock, Flame, Target, Settings, ChevronDown, Zap, MessageSquare, Bell, Bot } from 'lucide-react';
+import { Plus, MoreHorizontal, Pencil, Eye, DollarSign, Calendar, User, TrendingUp, Filter, UserCheck, MoveHorizontal, Trash2, MessageCircle, X, Search, Loader2, Settings2, Users, Globe, AlertTriangle, Clock, Flame, Target, Settings, ChevronDown, Zap, MessageSquare, Bell, Bot, CalendarClock, ClipboardCheck } from 'lucide-react';
 import ChatFunilModal from '@/components/funil/ChatFunilModal';
 import OportunidadeModal from '@/components/oportunidade/OportunidadeModal';
 import PainelIAFunil from '@/components/funil/PainelIAFunil';
@@ -1253,20 +1253,12 @@ export default function FunilVendas() {
                                   <OportunidadeCardFinanciamento
                                     oportunidade={oport}
                                     responsaveis={responsaveisDaOportunidade(oport)}
-                                    onConversar={() => setChatFunilOportunidade(oport)}
-                                    onReagendar={() => setReagendarOportunidade(oport)}
-                                    onEditar={() => setOportunidadeModalId(oport.id)}
-                                    onRegistrarRetorno={() => setRetornoOportunidade(oport)}
                                   />
                                 )}
                                 {ehSeguroVeicular(oport) && (
                                   <OportunidadeCardSeguro
                                     oportunidade={oport}
                                     responsaveis={responsaveisDaOportunidade(oport)}
-                                    onConversar={() => setChatFunilOportunidade(oport)}
-                                    onReagendar={() => setReagendarOportunidade(oport)}
-                                    onEditar={() => setOportunidadeModalId(oport.id)}
-                                    onRegistrarRetorno={() => setRetornoOportunidade(oport)}
                                   />
                                 )}
                                 {prioridadeLabel && <div className="mb-1.5">{prioridadeLabel}</div>}
@@ -1289,44 +1281,26 @@ export default function FunilVendas() {
                                       </Button>
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent>
+                                     {(oport.telefone_lead || oport.cliente_telefone) && (
+                                       <DropdownMenuItem onClick={() => setChatFunilOportunidade(oport)}>
+                                         <MessageCircle className="w-4 h-4 mr-2" />
+                                         Conversar
+                                       </DropdownMenuItem>
+                                     )}
+                                     <DropdownMenuItem onClick={() => setReagendarOportunidade(oport)}>
+                                       <CalendarClock className="w-4 h-4 mr-2" />
+                                       Reagendar
+                                     </DropdownMenuItem>
                                      {(isResponsavel || podeAlterarQuadro) && (
-                                       <DropdownMenuItem onClick={() => {
-                                         setSelectedOportunidade(oport);
-                                         setFormData({
-                                          titulo: oport.titulo,
-                                          cliente_id: oport.cliente_id || '',
-                                          cliente_nome: oport.cliente_nome || '',
-                                          cliente_telefone: oport.cliente_telefone || '',
-                                          valor_estimado: oport.valor_estimado?.toString() || '',
-                                          etapa_id: oport.etapa_id,
-                                          produto: oport.produto || '',
-                                          vendedor_id: oport.vendedor_id,
-                                          origem: oport.origem || '',
-                                          observacoes: oport.observacoes || '',
-                                          data_fechamento_prevista: oport.data_fechamento_prevista || '',
-                                          data_pre_fechamento: oport.data_pre_fechamento || '',
-                                          telefone_lead: oport.telefone_lead || oport.cliente_telefone || '',
-                                          data_cadastro_lead: oport.data_cadastro_lead || format(new Date(), 'yyyy-MM-dd')
-                                         });
-                                         // Carregar cliente selecionado para exibição correta
-                                         if (oport.cliente_id) {
-                                           const cliExistente = clientes.find(c => c.id === oport.cliente_id);
-                                           setClienteSelecionado(cliExistente || null);
-                                         } else {
-                                           setClienteSelecionado(null);
-                                         }
-                                         // Extrair dados do indicador se existir
-                                         const obsMatch = oport.observacoes?.match(/👤 Indicado por: (.+)\n📞 Telefone: (.+)/);
-                                         if (obsMatch) {
-                                           setIndicadorNome(obsMatch[1] === 'N/A' ? '' : obsMatch[1]);
-                                           setIndicadorTelefone(obsMatch[2] === 'N/A' ? '' : obsMatch[2]);
-                                         }
-                                         setFormOpen(true);
-                                       }}>
+                                       <DropdownMenuItem onClick={() => setOportunidadeModalId(oport.id)}>
                                          <Pencil className="w-4 h-4 mr-2" />
                                          Editar
                                        </DropdownMenuItem>
                                      )}
+                                     <DropdownMenuItem onClick={() => setRetornoOportunidade(oport)}>
+                                       <ClipboardCheck className="w-4 h-4 mr-2" />
+                                       Retorno
+                                     </DropdownMenuItem>
                                      {(podeAlterarResponsavel || isResponsavel) && (
                                        <DropdownMenuItem onClick={() => {
                                          setOportunidadeParaAlterar(oport);

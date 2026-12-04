@@ -1,12 +1,11 @@
 import React from 'react';
-import { Button } from '@/components/ui/button';
-import { MessageCircle, CalendarClock, Pencil, ClipboardCheck, Car, ShieldAlert } from 'lucide-react';
+import { CalendarClock, Car, ShieldAlert } from 'lucide-react';
 import { ESTADOS_RETORNO, estadoRetorno, formatarRetorno } from './financiamentoCampos';
 import { detalhesVeiculoSeguro, pendenciasVeiculoSeguro, resumoVeiculoSeguro } from './seguroVeicularCampos';
 
 const iniciais = (nome) => String(nome || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 
-export default function OportunidadeCardSeguro({ oportunidade, responsaveis = [], onConversar, onReagendar, onEditar, onRegistrarRetorno }) {
+export default function OportunidadeCardSeguro({ oportunidade, responsaveis = [] }) {
   const estado = estadoRetorno(oportunidade);
   const cfg = ESTADOS_RETORNO[estado];
   const veiculo = resumoVeiculoSeguro(oportunidade);
@@ -61,21 +60,6 @@ export default function OportunidadeCardSeguro({ oportunidade, responsaveis = []
           {responsaveis.length > 4 && <span className="text-[10px] text-slate-500">+{responsaveis.length - 4}</span>}
         </div>
       )}
-
-      <div className="grid grid-cols-2 gap-1 pt-1 border-t border-slate-100">
-        <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 justify-start text-emerald-700 hover:bg-emerald-50" onClick={onConversar}>
-          <MessageCircle className="w-3 h-3" /> Conversar
-        </Button>
-        <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 justify-start text-slate-700 hover:bg-slate-100" onClick={onReagendar}>
-          <CalendarClock className="w-3 h-3" /> Reagendar
-        </Button>
-        <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 justify-start text-slate-700 hover:bg-slate-100" onClick={onEditar}>
-          <Pencil className="w-3 h-3" /> Editar
-        </Button>
-        <Button size="sm" variant="ghost" className="h-7 text-[11px] gap-1 justify-start text-blue-700 hover:bg-blue-50" onClick={onRegistrarRetorno}>
-          <ClipboardCheck className="w-3 h-3" /> Retorno
-        </Button>
-      </div>
     </div>
   );
 }
