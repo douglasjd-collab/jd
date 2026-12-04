@@ -53,6 +53,8 @@ import FinanciamentoFiltros, { correspondeFiltroFinanciamento } from '@/componen
 import RegistrarRetornoModal from '@/components/funil/RegistrarRetornoModal';
 import ReagendarRetornoModal from '@/components/funil/ReagendarRetornoModal';
 import { PRODUTO_FINANCIAMENTO, ehFinanciamento } from '@/components/funil/financiamentoCampos';
+import OportunidadeCardSeguro from '@/components/funil/OportunidadeCardSeguro';
+import { ehSeguroVeicular } from '@/components/funil/seguroVeicularCampos';
 
 export default function FunilVendas() {
   const navigate = useNavigate();
@@ -1249,6 +1251,16 @@ export default function FunilVendas() {
                                 <RatingFollowUpResumo oportunidade={oport} />
                                 {ehFinanciamento(oport) && (
                                   <OportunidadeCardFinanciamento
+                                    oportunidade={oport}
+                                    responsaveis={responsaveisDaOportunidade(oport)}
+                                    onConversar={() => setChatFunilOportunidade(oport)}
+                                    onReagendar={() => setReagendarOportunidade(oport)}
+                                    onEditar={() => setOportunidadeModalId(oport.id)}
+                                    onRegistrarRetorno={() => setRetornoOportunidade(oport)}
+                                  />
+                                )}
+                                {ehSeguroVeicular(oport) && (
+                                  <OportunidadeCardSeguro
                                     oportunidade={oport}
                                     responsaveis={responsaveisDaOportunidade(oport)}
                                     onConversar={() => setChatFunilOportunidade(oport)}

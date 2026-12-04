@@ -22,6 +22,8 @@ import OportunidadeAbaIA from './OportunidadeAbaIA';
 import OportunidadeFinanciamentoDetalhes from './OportunidadeFinanciamentoDetalhes';
 import OportunidadeAbaSimulacoesFinanciamento from './OportunidadeAbaSimulacoesFinanciamento';
 import { ehFinanciamento } from '@/components/funil/financiamentoCampos';
+import OportunidadeSeguroDetalhes from './OportunidadeSeguroDetalhes';
+import { ehSeguroVeicular } from '@/components/funil/seguroVeicularCampos';
 
 const formatCurrency = (v) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
@@ -227,7 +229,16 @@ export default function OportunidadeModal({ open, onOpenChange, oportunidadeId, 
 
             {/* CONTEÚDO */}
             <div className="flex-1 overflow-y-auto bg-white">
-              {aba === 'detalhes' && (ehFinanciamento(oportunidade) ? (
+              {aba === 'detalhes' && (ehSeguroVeicular(oportunidade) ? (
+                <OportunidadeSeguroDetalhes
+                  oportunidade={oportunidade}
+                  colaboradores={colaboradores}
+                  etapas={etapas}
+                  currentUser={currentUser}
+                  onUpdate={handleUpdateOportunidade}
+                  cliente={cliente}
+                />
+              ) : ehFinanciamento(oportunidade) ? (
                 <OportunidadeFinanciamentoDetalhes
                   oportunidade={oportunidade}
                   colaboradores={colaboradores}

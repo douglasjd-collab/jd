@@ -13,7 +13,7 @@ import {
   paraInputBrasilia,
 } from '@/components/funil/financiamentoCampos';
 
-export default function FinResponsaveisSecao({ oportunidade, colaboradores = [], onUpdate }) {
+export default function FinResponsaveisSecao({ oportunidade, colaboradores = [], onUpdate, mostrarAviso30min = true }) {
   const [adicionando, setAdicionando] = useState(false);
   const [novoId, setNovoId] = useState('');
   const [retorno, setRetorno] = useState(() => paraInputBrasilia(oportunidade?.proximo_retorno_em));
@@ -145,7 +145,9 @@ export default function FinResponsaveisSecao({ oportunidade, colaboradores = [],
         />
         {oportunidade?.proximo_retorno_em ? (
           <p className="text-[11px] text-slate-500">
-            Agendado para {formatarRetorno(oportunidade.proximo_retorno_em)}. Os responsáveis são avisados na hora e, se marcado, 30 minutos antes.
+            {mostrarAviso30min
+              ? `Agendado para ${formatarRetorno(oportunidade.proximo_retorno_em)}. Os responsáveis são avisados na hora e, se marcado, 30 minutos antes.`
+              : `Agendado para ${formatarRetorno(oportunidade.proximo_retorno_em)}.`}
           </p>
         ) : oportunidade?.data_fechamento_prevista ? (
           <div className="rounded-lg bg-amber-50 border border-amber-200 p-2">
@@ -157,10 +159,12 @@ export default function FinResponsaveisSecao({ oportunidade, colaboradores = [],
         ) : (
           <p className="text-[11px] text-slate-500">Sem previsão de retorno.</p>
         )}
-        <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
-          <Checkbox checked={aviso30} onCheckedChange={(v) => setAviso30(v === true)} />
-          Avisar 30 minutos antes
-        </label>
+        {mostrarAviso30min && (
+          <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer">
+            <Checkbox checked={aviso30} onCheckedChange={(v) => setAviso30(v === true)} />
+            Avisar 30 minutos antes
+          </label>
+        )}
       </div>
     </CardSecao>
   );
