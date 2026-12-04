@@ -803,14 +803,6 @@ export default function FunilVendas() {
     return (parts[0]?.[0] || '') + (parts[1]?.[0] || '');
   };
 
-  // Responsáveis exibidos no card do financiamento (principal + adicionais).
-  const responsaveisDaOportunidade = (o) => {
-    let nomes = [];
-    try { nomes = JSON.parse(o?.responsaveis_nomes || '[]'); } catch { nomes = []; }
-    return [...new Set([o?.vendedor_nome, ...(Array.isArray(nomes) ? nomes : [])].filter(Boolean))]
-      .map((nome, i) => ({ id: `${o.id}-resp-${i}`, nome }));
-  };
-
   // Produtos únicos: das etapas (funis criados) + das oportunidades existentes
   // Se há etapas sem produto defininado mas têm nome de consórcio, assume que são consórcio
   const etapasComProduto = etapas.map(e => ({
@@ -1250,16 +1242,10 @@ export default function FunilVendas() {
                                 </div>
                                 <RatingFollowUpResumo oportunidade={oport} />
                                 {ehFinanciamento(oport) && (
-                                  <OportunidadeCardFinanciamento
-                                    oportunidade={oport}
-                                    responsaveis={responsaveisDaOportunidade(oport)}
-                                  />
+                                  <OportunidadeCardFinanciamento oportunidade={oport} />
                                 )}
                                 {ehSeguroVeicular(oport) && (
-                                  <OportunidadeCardSeguro
-                                    oportunidade={oport}
-                                    responsaveis={responsaveisDaOportunidade(oport)}
-                                  />
+                                  <OportunidadeCardSeguro oportunidade={oport} />
                                 )}
                                 {prioridadeLabel && <div className="mb-1.5">{prioridadeLabel}</div>}
                                 {preFechamentoAtivo && (

@@ -1,19 +1,16 @@
 import React from 'react';
-import { CalendarClock, Car } from 'lucide-react';
+import { Car } from 'lucide-react';
 import {
   ESTADOS_RETORNO,
   estadoRetorno,
   formatarBRL,
-  formatarRetorno,
   resumoVeiculo,
   rotuloCategoria,
   rotuloOperacao,
   valorOportunidade,
 } from './financiamentoCampos';
 
-const iniciais = (nome) => String(nome || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
-
-export default function OportunidadeCardFinanciamento({ oportunidade, responsaveis = [] }) {
+export default function OportunidadeCardFinanciamento({ oportunidade }) {
   const estado = estadoRetorno(oportunidade);
   const cfg = ESTADOS_RETORNO[estado];
   const veiculo = resumoVeiculo(oportunidade);
@@ -48,30 +45,6 @@ export default function OportunidadeCardFinanciamento({ oportunidade, responsave
           {formatarBRL(oportunidade?.fin_valor_oportunidade || valorOportunidade(oportunidade))}
         </span>
       </div>
-
-      <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
-        <CalendarClock className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-        {oportunidade?.proximo_retorno_em ? (
-          <span>{formatarRetorno(oportunidade.proximo_retorno_em)}</span>
-        ) : (
-          <span className="text-slate-400">Sem previsão de retorno</span>
-        )}
-      </div>
-
-      {responsaveis.length > 0 && (
-        <div className="flex items-center gap-1">
-          {responsaveis.slice(0, 4).map((r) => (
-            <span
-              key={r.id || r.nome}
-              title={r.nome}
-              className="w-5 h-5 rounded-full bg-[#1e3a5f] text-white text-[9px] font-bold flex items-center justify-center"
-            >
-              {iniciais(r.nome)}
-            </span>
-          ))}
-          {responsaveis.length > 4 && <span className="text-[10px] text-slate-500">+{responsaveis.length - 4}</span>}
-        </div>
-      )}
     </div>
   );
 }
