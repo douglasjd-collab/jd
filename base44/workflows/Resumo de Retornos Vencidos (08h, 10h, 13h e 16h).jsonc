@@ -1,13 +1,13 @@
 {
-  "name": "Retornos Financiamento (5 min)",
-  "description": "Notifica os respons\u00e1veis do funil de financiamento de ve\u00edculos no hor\u00e1rio do retorno e 30 minutos antes, e envia o resumo de retornos vencidos \u00e0s 08h, 10h, 13h e 16h de Bras\u00edlia.",
+  "name": "Resumo de Retornos Vencidos (08h, 10h, 13h e 16h)",
+  "description": "Envia o resumo dos retornos vencidos do funil de financiamento aos respons\u00e1veis, quatro vezes ao dia. Cada retorno individual \u00e9 avisado pelo agendamento da pr\u00f3pria oportunidade.",
   "trigger": {
     "condition": null,
     "config": {
       "trigger_type": "scheduled",
       "events": [],
       "schedule_mode": "recurring",
-      "cron_expression": "*/5 * * * *",
+      "cron_expression": "0 8,10,13,16 * * *",
       "one_time_date": null,
       "timezone": "America/Sao_Paulo",
       "interval_value": null,
@@ -21,22 +21,22 @@
   "definition": {
     "document": {
       "dsl": "1.0.0",
-      "name": "retornos_financiamento_5_min",
+      "name": "resumo_retornos_vencidos",
       "version": "1.0",
       "namespace": "base44"
     },
     "do": [
       {
-        "notificar_retornos": {
+        "resumo": {
           "call": "invoke_backend_function",
           "with": {
-            "function_name": "notificarRetornosFinanciamento",
+            "function_name": "resumoRetornosVencidos",
             "args": {}
           },
           "then": "end",
           "x-base44": {
-            "title": "Notificar retornos do financiamento",
-            "description": "Na hora, 30 min antes e resumo de vencidos"
+            "title": "Enviar resumo de vencidos",
+            "description": "Lista dos retornos j\u00e1 vencidos"
           }
         }
       }
