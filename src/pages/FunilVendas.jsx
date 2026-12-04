@@ -1241,9 +1241,9 @@ export default function FunilVendas() {
                              >
                                 {/* Barra colorida do produto */}
                                 <div className="h-1.5 w-full" style={{ backgroundColor: prodCfg.barra }} />
-                                <div className="p-3">
+                                <div className="p-3 relative">
                                 {/* Badge do produto */}
-                                <div className="mb-2">
+                                <div className="mb-2 pr-8">
                                   <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wide ${prodCfg.bg} ${prodCfg.text}`}>
                                     {prodCfg.emoji} {prodCfg.label}
                                   </span>
@@ -1270,17 +1270,19 @@ export default function FunilVendas() {
                                     </p>
                                   </div>
                                 )}
-                                <div className="flex items-start justify-between mb-2">
-                                  <div className="flex-1">
-                                    <h4 className="font-medium text-slate-900 text-sm">{oport.titulo}</h4>
-                                  </div>
-                                  <DropdownMenu>
-                                    <DropdownMenuTrigger asChild>
-                                      <Button variant="ghost" size="icon" className="h-6 w-6">
-                                        <MoreHorizontal className="w-4 h-4" />
-                                      </Button>
-                                    </DropdownMenuTrigger>
-                                    <DropdownMenuContent>
+                                <h4 className="font-medium text-slate-900 text-sm mb-2">{oport.titulo}</h4>
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      title="Ações"
+                                      className="absolute right-1 top-1 z-10 h-6 w-6 hover:bg-slate-100"
+                                    >
+                                      <MoreHorizontal className="w-4 h-4" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end">
                                      {(oport.telefone_lead || oport.cliente_telefone) && (
                                        <DropdownMenuItem onClick={() => setChatFunilOportunidade(oport)}>
                                          <MessageCircle className="w-4 h-4 mr-2" />
@@ -1348,7 +1350,6 @@ export default function FunilVendas() {
                                      </DropdownMenuItem>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
-                                </div>
 
                                 {oport.cliente_nome && (
                                   <p className="text-xs text-slate-600 mb-1">👤 {oport.cliente_nome}</p>
