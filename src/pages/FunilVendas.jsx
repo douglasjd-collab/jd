@@ -52,7 +52,7 @@ import OportunidadeCardFinanciamento from '@/components/funil/OportunidadeCardFi
 import FinanciamentoFiltros, { correspondeFiltroFinanciamento } from '@/components/funil/FinanciamentoFiltros';
 import RegistrarRetornoModal from '@/components/funil/RegistrarRetornoModal';
 import ReagendarRetornoModal from '@/components/funil/ReagendarRetornoModal';
-import { PRODUTO_FINANCIAMENTO, ehFinanciamento } from '@/components/funil/financiamentoCampos';
+import { PRODUTO_FINANCIAMENTO, ehFinanciamento, formatarRetorno } from '@/components/funil/financiamentoCampos';
 import OportunidadeCardSeguro from '@/components/funil/OportunidadeCardSeguro';
 import { ehSeguroVeicular } from '@/components/funil/seguroVeicularCampos';
 
@@ -1438,10 +1438,12 @@ export default function FunilVendas() {
                                     ⏱️ Há {calcularTempoNaEtapa(oport.data_ultima_movimentacao)}
                                   </div>
                                   <div className="flex items-center gap-2">
-                                    {oport.data_fechamento_prevista && (
+                                    {(oport.proximo_retorno_em || oport.data_fechamento_prevista) && (
                                       <div className="flex items-center gap-1 text-slate-500">
                                         <Calendar className="w-3 h-3" />
-                                        {oport.data_fechamento_prevista.split('-').reverse().join('/')}
+                                        {oport.proximo_retorno_em
+                                          ? formatarRetorno(oport.proximo_retorno_em)
+                                          : oport.data_fechamento_prevista.split('-').reverse().join('/')}
                                       </div>
                                     )}
                                   </div>
