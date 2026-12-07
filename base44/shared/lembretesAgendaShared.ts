@@ -107,10 +107,9 @@ async function enviarWhatsApp(base44: any, empresaId: string, telefone: string, 
   // Lembretes automáticos usam sempre a D-API (nunca a Meta Oficial)
   const conexoes = await base44.asServiceRole.entities.WhatsappConnection.filter(
     { empresa_id: empresaId, provider_type: 'dapi', is_active: true },
-    '-created_date',
-    1
+    '-created_date'
   );
-  const conexao = conexoes[0];
+  const conexao = conexoes.find((item: any) => item.is_default === true) || conexoes[0];
   if (!conexao) throw new Error('Nenhuma conexão D-API ativa para esta empresa');
   const digits = telefone.replace(/\D/g, '');
   const numeroInternacional = digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
