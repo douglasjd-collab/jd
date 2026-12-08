@@ -190,8 +190,15 @@ export default function FunilVendas() {
   const podeAlterarQuadro = isAdmin || isGerente;
 
   const { data: etapas = [], isLoading: loadingEtapas } = useQuery({
-    queryKey: ['etapas-funil'],
-    queryFn: () => base44.entities.EtapaFunil.list('ordem', 500),
+    queryKey: ['etapas-funil', currentUser?.empresa_id || 'todas'],
+    enabled: !!currentUser,
+    queryFn: async () => {
+      const todas = await base44.entities.EtapaFunil.list('ordem', 500);
+      if (!currentUser?.empresa_id) return todas;
+      // Somente as etapas cadastradas e ativas da empresa: etapas antigas
+      // (sem empresa/produto) e de outras empresas não viram coluna no funil.
+      return todas.filter(e => e.empresa_id === currentUser.empresa_id && (e.status || 'ativa') === 'ativa');
+    },
   });
 
   const { data: oportunidades = [], isLoading: loadingOportunidades, isError: erroOportunidades, refetch: recarregarOportunidades } = useQuery({
@@ -1126,7 +1133,7 @@ export default function FunilVendas() {
       <DragDropContext onDragEnd={handleDragEnd}>
         <div className="flex gap-4 overflow-x-auto pb-4">
           {etapasOrdenadas
-          .filter(etapa => filterProduto === 'todos' || etapa.produto === filterProduto || filteredOportunidades.some(o => o.etapa_id === etapa.id))
+          .filter(etapa => filterProduto === 'todos' || etapa.produto === filterProduto)
           .map((etapa) => {
             const { quantidade, valor } = calcularIndicadores(etapa.id);
             const oportEtapa = filteredOportunidades.filter(o => o.etapa_id === etapa.id);
