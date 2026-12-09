@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import SincronizacaoCanopus from '@/components/configuracoes/SincronizacaoCanopus';
+import JDConnectPanel from '@/components/configuracoes/JDConnectPanel';
 import ConfiguracaoWhatsApp from '@/pages/ConfiguracaoWhatsApp';
 import ConfiguracaoApi from '@/pages/ConfiguracaoApi';
 import IntegracaoFinantoBank from '@/pages/IntegracaoFinantoBank';
@@ -451,7 +452,9 @@ export default function Configuracoes() {
         </CardContent>
       </Card>
 
-      {/* Sincronização Canopus */}
+      {/* JD Connect: validação local, sem interferir na integração existente */}
+      <JDConnectPanel />
+      {/* Sincronização Canopus existente */}
       <SincronizacaoCanopus />
 
       {/* Configuração de Comissões */}
