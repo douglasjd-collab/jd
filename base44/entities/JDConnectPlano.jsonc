@@ -1,0 +1,84 @@
+{
+  "name": "JDConnectPlano",
+  "type": "object",
+  "properties": {
+    "codigo": {
+      "type": "string"
+    },
+    "produto": {
+      "type": "string"
+    },
+    "grupo": {
+      "type": "string"
+    },
+    "prazo": {
+      "type": "number"
+    },
+    "credito": {
+      "type": "number"
+    },
+    "primeira_parcela": {
+      "type": "number"
+    },
+    "taxa_administracao": {
+      "type": "number"
+    },
+    "reajuste": {
+      "type": "string"
+    },
+    "modalidade": {
+      "type": "string"
+    },
+    "reserva": {
+      "type": "boolean"
+    },
+    "regras": {
+      "type": "string"
+    },
+    "parcelas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "inicio": {
+            "type": "number"
+          },
+          "fim": {
+            "type": "number"
+          },
+          "valor": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "teste": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "codigo"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
