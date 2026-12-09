@@ -53,6 +53,7 @@ export default function RobosIntegracoes() {
         subtitle="Gerencie as configurações do Telegram, Instagram, IA e visualize os logs"
       />
 
+      {user?.role === 'admin' && <a href="/JDConnect" className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 font-medium"><RefreshCw className="h-4 w-4" /> JD Connect — Canopus</a>}
       <Tabs defaultValue="telegram">
         <TabsList className="flex-wrap">
           <TabsTrigger value="telegram"><Send className="w-4 h-4 mr-1.5" />Telegram</TabsTrigger>
