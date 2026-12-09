@@ -1,0 +1,61 @@
+{
+  "name": "JDConnectVenda",
+  "type": "object",
+  "properties": {
+    "contrato": {
+      "type": "string"
+    },
+    "cliente": {
+      "type": "string"
+    },
+    "produto": {
+      "type": "string"
+    },
+    "credito": {
+      "type": "number"
+    },
+    "cota": {
+      "type": "string"
+    },
+    "grupo": {
+      "type": "string"
+    },
+    "pv": {
+      "type": "string"
+    },
+    "status_venda": {
+      "type": "string"
+    },
+    "status_documentos": {
+      "type": "string"
+    },
+    "teste": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "contrato"
+  ],
+  "rls": {
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
