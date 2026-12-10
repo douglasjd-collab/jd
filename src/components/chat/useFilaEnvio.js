@@ -149,10 +149,14 @@ function validarAntesDeEnviar(envio) {
  *
  * enqueue() retorna imediatamente — o pipeline roda em background.
  */
-export function useFilaEnvio() {
+export function useFilaEnvio({ aoConfirmarEnvio } = {}) {
   const queryClient = useQueryClient();
   const pipelineRefs = useRef(new Map()); // tempId -> AbortController
   const inFlight = useRef(new Set());
+  // Avisa a tela quando o provedor confirma o envio: é o sinal para o cartão
+  // da conversa zerar o alerta de "aguardando resposta".
+  const aoConfirmarEnvioRef = useRef(aoConfirmarEnvio);
+  aoConfirmarEnvioRef.current = aoConfirmarEnvio;
 
   // Loop central: observa o store; sempre que um item passa para "preparando"
   // (novo ou reenvio), dispara o pipeline (uma vez por tempId).
@@ -165,7 +169,7 @@ export function useFilaEnvio() {
           if (!fresco || fresco.estado !== 'preparando') continue;
           inFlight.current.add(envio.tempId);
           // Dispara sem await — executa em segundo plano
-          rodarPipeline(envio.tempId, queryClient, pipelineRefs).catch((err) => {
+          rodarPipeline(envio.tempId, queryClient, pipelineRefs, aoConfirmarEnvioRef).catch((err) => {
             console.error('[filaEnvio] erro pipeline', err);
             fila.setErro(envio.tempId, err?.message || 'Erro inesperado');
             atualizarEnvioCache(queryClient, fila.getEnvio(envio.tempId) || envio);
@@ -268,7 +272,7 @@ export function useFilaEnvio() {
 
 // Pipeline de envio. Executa fora do React (useRef-safe), mas toca no cache
 // via queryClient. Roda 1 vez por tempId, controlado pelo hook.
-async function rodarPipeline(tempId, queryClient, pipelineRefs) {
+async function rodarPipeline(tempId, queryClient, pipelineRefs, aoConfirmarEnvioRef) {
   const envio0 = fila.getEnvio(tempId);
   if (!envio0) return;
 
@@ -436,6 +440,9 @@ async function rodarPipeline(tempId, queryClient, pipelineRefs) {
           }
         : c);
     });
+
+    // Envio confirmado: a conversa saiu de "aguardando resposta" de verdade.
+    aoConfirmarEnvioRef?.current?.({ conversaId: envio0.conversaId, texto: msgExibicao });
   } catch (err) {
     if (err?.message === 'Envio cancelado' || ctrl.signal.aborted) {
       fila.cancelar(tempId); // garante estado

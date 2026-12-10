@@ -96,6 +96,7 @@ import EstrelaPrioridadeButton from '@/components/chat/EstrelaPrioridadeButton';
 import BatePapoAbas from '@/components/chat/BatePapoAbas';
 import useClientesNoFunil from '@/hooks/useClientesNoFunil'; import useSwipeBack from '@/components/chat/useSwipeBack'; import '@/styles/batePapoCustom.css';
 import { useContadoresNaoLidas } from '@/components/chat/useContadoresNaoLidas';
+import { useContadoresConversa } from '@/components/chat/useContadoresConversa';
 import { useLeituraVisivel } from '@/components/chat/useLeituraVisivel';
 import ContadorConversa from '@/components/chat/ContadorConversa';
 
@@ -414,10 +415,7 @@ export default function BatePapo() {
     timerLeituraRef.current = setTimeout(() => setRevisaoLeitura(v => v + 1), 1000);
   }, []);
   useEffect(() => () => clearTimeout(timerLeituraRef.current), []);
-  // Dois estados independentes por conversa: { naoVisualizadas: {id: n}, pendentes: {id: n} }
-  const [contadoresConversa, setContadoresConversa] = useState({ naoVisualizadas: {}, pendentes: {} });
-  const naoVisualizadasPorConversa = contadoresConversa.naoVisualizadas || {};
-  const pendentesPorConversa = contadoresConversa.pendentes || {};
+  const { setContadoresConversa, naoVisualizadasPorConversa, pendentesPorConversa, versoesLeitura, aplicarLeituraConfirmada, registrarRespostaConfirmada } = useContadoresConversa(conversaSelecionadaId);
   const [marcadasNaoLidasManual, setMarcadasNaoLidasManual] = useState(new Set()); // IDs marcadas manualmente como não lido
   const [gruposBloqueadosOpen, setGruposBloqueadosOpen] = useState(false);
   const [tagsModalOpen, setTagsModalOpen] = useState(false);
@@ -838,19 +836,6 @@ export default function BatePapo() {
   }, [escopoHistorico, conversaSelecionadaId, mensagens]);
 
   const scrollAreaRef = React.useRef(null);
-
-  // Leitura confirmada: atualiza SOMENTE o contador da conversa alvo, com o
-  // valor autoritativo devolvido pelo backend. A pendência (relógio laranja)
-  // não é tocada por aqui.
-  const versoesLeitura = useRef(new Map());
-  const aplicarLeituraConfirmada = React.useCallback(({ conversaId, naoVisualizadas }) => {
-    if (!conversaId || typeof naoVisualizadas !== 'number') return;
-    versoesLeitura.current.set(conversaId, (versoesLeitura.current.get(conversaId) || 0) + 1);
-    setContadoresConversa(prev => ({
-      naoVisualizadas: { ...(prev?.naoVisualizadas || {}), [conversaId]: Math.max(0, naoVisualizadas) },
-      pendentes: prev?.pendentes || {},
-    }));
-  }, []);
 
   // Marca leitura pelo que está realmente visível no painel (sem depender de
   // largura fixa de tela), usando como watermark a última recebida à vista.
@@ -1322,7 +1307,7 @@ export default function BatePapo() {
   // Substitui o fluxo bloqueante (await enviarMensagemMutation.mutateAsync)
   // por envios paralelos com estado individual por mensagem — permitindo vários
   // envios consecutivos enquanto mídia anterior ainda carrega/envia.
-  const filaEnvio = useFilaEnvio();
+  const filaEnvio = useFilaEnvio({ aoConfirmarEnvio: registrarRespostaConfirmada });
 
   const dispatchEnvio = useCallback(({ texto, arquivo, mensagemParaResponder }) => {
     if (!conversaSelecionada?.id) {
