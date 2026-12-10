@@ -140,7 +140,9 @@ export function useContadoresNaoLidas({
             if (validos.has(id) && versoesInicio.get(id) === versoesLeitura.current.get(id)) novoVistas[id] = valor;
           });
           Object.entries(pendentes).forEach(([id, valor]) => {
-            if (validos.has(id)) novoPendentes[id] = valor;
+            if (validos.has(id) && versoesInicio.get(id) === versoesLeitura.current.get(id)) {
+              novoPendentes[id] = { ...valor, respostaConfirmadaEm: anterioresPendentes[id]?.respostaConfirmadaEm };
+            }
           });
 
           return { naoVisualizadas: novoVistas, pendentes: novoPendentes };
