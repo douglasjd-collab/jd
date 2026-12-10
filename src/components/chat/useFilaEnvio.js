@@ -421,16 +421,18 @@ async function rodarPipeline(tempId, queryClient, pipelineRefs) {
     // setQueriesData casa pela chave prefixada (a lista tem usuário/limite na chave).
     const resumoConversa = resp.data.conversa && typeof resp.data.conversa === 'object'
       ? resp.data.conversa : null;
+    const dataResposta = resumoConversa?.data_ultima_mensagem || new Date().toISOString();
     const msgExibicao = envio0.texto || (envio0.arquivo?.nome || '');
     queryClient.setQueriesData({ queryKey: ['conversas-whatsapp', envio0.empresaId] }, (old) => {
       if (!Array.isArray(old)) return old;
-      return old.map((c) => c.id === envio0.conversaId
+      return old.map((c) => c.id === envio0.conversaId && !(Date.parse(c.data_ultima_mensagem) > Date.parse(dataResposta))
         ? {
             ...c,
             ...(resumoConversa || {}),
             ultimo_remetente: 'vendedor',
             ultima_mensagem: msgExibicao,
-            data_ultima_mensagem: resumoConversa?.data_ultima_mensagem || new Date().toISOString(),
+            data_ultima_mensagem: dataResposta,
+            respostaConfirmadaEm: dataResposta,
           }
         : c);
     });

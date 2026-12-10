@@ -72,6 +72,7 @@ export function useContadoresNaoLidas({
     }
 
     let cancelado = false;
+    const porId = new Map(conversas.map(c => [c.id, c]));
     const ids = conversas.map(c => c.id).filter(Boolean);
 
     const executar = async () => {
@@ -109,7 +110,12 @@ export function useContadoresNaoLidas({
           if (mapaValido(mapaPendentes)) {
             Object.entries(mapaPendentes).forEach(([id, valor]) => {
               if (typeof valor === 'number' && Number.isFinite(valor)) {
-                pendentes[id] = Math.max(0, valor);
+                const conversa = porId.get(id);
+                if (conversa) pendentes[id] = {
+                  quantidade: Math.max(0, valor),
+                  data: conversa.data_ultima_mensagem,
+                  remetente: conversa.ultimo_remetente,
+                };
               }
             });
           }

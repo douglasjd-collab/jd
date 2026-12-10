@@ -1645,9 +1645,15 @@ export default function BatePapo() {
   const conversaDisponivel = c => !!(c?.id && (c.cliente_telefone || c.whatsapp_id)) &&
     c.bloqueado !== true && c.bloqueado !== 'true';
   const conversasValidas = conversas.filter(c => conversaDisponivel(c) && !isGrupo(c));
-  const aguardaResposta = c => c.status === 'ativa' && (pendentesPorConversa[c.id] === undefined
-    ? c.ultimo_remetente === 'cliente'
-    : pendentesPorConversa[c.id] > 0);
+  const aguardaResposta = c => {
+    if (c.status !== 'ativa') return false;
+    if (c.ultimo_remetente === 'cliente') return true;
+    if (c.ultimo_remetente === 'vendedor' && c.respostaConfirmadaEm &&
+        c.respostaConfirmadaEm === c.data_ultima_mensagem) return false;
+    const pendencia = pendentesPorConversa[c.id];
+    return pendencia?.data === c.data_ultima_mensagem &&
+      pendencia?.remetente === c.ultimo_remetente && pendencia?.quantidade > 0;
+  };
 
   // Conversas de grupos
   const conversasGrupos = React.useMemo(() => conversas.filter(c => isGrupo(c) && c.bloqueado !== true && c.bloqueado !== 'true'), [conversas]);
