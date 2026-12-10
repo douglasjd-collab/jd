@@ -96,6 +96,7 @@ import EstrelaPrioridadeButton from '@/components/chat/EstrelaPrioridadeButton';
 import BatePapoAbas from '@/components/chat/BatePapoAbas';
 import useClientesNoFunil from '@/hooks/useClientesNoFunil'; import useSwipeBack from '@/components/chat/useSwipeBack'; import '@/styles/batePapoCustom.css';
 import { useContadoresNaoLidas } from '@/components/chat/useContadoresNaoLidas';
+import { useLeituraVisivel } from '@/components/chat/useLeituraVisivel';
 import ContadorConversa from '@/components/chat/ContadorConversa';
 
 
@@ -834,15 +835,28 @@ export default function BatePapo() {
     return () => clearTimeout(timer);
   }, [escopoHistorico, conversaSelecionadaId, mensagens]);
 
-  const chatVisivel = crmEmFoco && (mobileViewChat || window.innerWidth >= 1024);
-  const ultimaRecebidaId = mensagens.findLast(m => m.remetente === 'cliente')?.id;
-  useEffect(() => {
-    if (!chatVisivel || !conversaSelecionadaId || loadingMensagens || !ultimaRecebidaId) return;
-    base44.functions.invoke('marcarConversaVistaBatePapo', {
-      conversa_id: conversaSelecionadaId,
-      mensagem_id: ultimaRecebidaId,
-    }).then(reconciliarLeitura).catch(() => {});
-  }, [conversaSelecionadaId, loadingMensagens, ultimaRecebidaId, reconciliarLeitura, chatVisivel]);
+  const scrollAreaRef = React.useRef(null);
+
+  // Leitura confirmada: atualiza SOMENTE o contador da conversa alvo, com o
+  // valor autoritativo devolvido pelo backend. A pendência (relógio laranja)
+  // não é tocada por aqui.
+  const aplicarLeituraConfirmada = React.useCallback(({ conversaId, naoVisualizadas }) => {
+    if (!conversaId || typeof naoVisualizadas !== 'number') return;
+    setContadoresConversa(prev => ({
+      naoVisualizadas: { ...(prev?.naoVisualizadas || {}), [conversaId]: Math.max(0, naoVisualizadas) },
+      pendentes: prev?.pendentes || {},
+    }));
+  }, []);
+
+  // Marca leitura pelo que está realmente visível no painel (sem depender de
+  // largura fixa de tela), usando como watermark a última recebida à vista.
+  useLeituraVisivel({
+    conversaId: conversaSelecionadaId,
+    mensagens,
+    scrollAreaRef,
+    ativo: !loadingMensagens && !!conversaSelecionadaId,
+    aoConfirmar: aplicarLeituraConfirmada,
+  });
 
   useEffect(() => {
     if (!iniciouLimiteConversasRef.current) { iniciouLimiteConversasRef.current = true; return; }
@@ -1350,8 +1364,6 @@ export default function BatePapo() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, []);
-
-  const scrollAreaRef = React.useRef(null);
 
   const localizarMensagem = React.useMemo(
     () => criarLocalizarMensagem(queryClient, conversaSelecionadaId),

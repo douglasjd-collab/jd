@@ -220,7 +220,11 @@ export default function GrupoImagens({ mensagens, conversaId, isVendedor, onReag
           100% { background-position: 200% 0; }
         }
       `}</style>
-      <div className="group relative flex" style={{ justifyContent: isVendedor ? 'flex-end' : 'flex-start', marginBottom: ultima.reaction ? 16 : 2 }}>
+      <div
+        className="group relative flex"
+        data-msg-id={ultima.id || undefined}
+        style={{ justifyContent: isVendedor ? 'flex-end' : 'flex-start', marginBottom: ultima.reaction ? 16 : 2 }}
+      >
         <div className="relative">
           {onReagir && (
             <div className="absolute -left-3 -top-3 z-30 opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 transition-all duration-150">
