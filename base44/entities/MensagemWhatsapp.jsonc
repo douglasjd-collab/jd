@@ -180,16 +180,30 @@
     "edicao_api_status": {
       "type": "string",
       "enum": [
+        "pendente",
         "sucesso",
         "falhou",
         "nao_aplicavel"
       ],
       "default": "nao_aplicavel",
-      "description": "Resultado da tentativa de refletir a edi\u00e7\u00e3o no WhatsApp do aparelho conectado"
+      "description": "Resultado da edi\u00e7\u00e3o no aparelho conectado. pendente=comando enviado ao provedor aguardando confirma\u00e7\u00e3o real; sucesso=provedor confirmou; falhou=provedor recusou; nao_aplicavel=provedor n\u00e3o edita (API Oficial Meta)"
     },
     "edicao_api_erro": {
       "type": "string",
       "description": "Mensagem de erro retornada pela API do WhatsApp ao tentar editar a mensagem no aparelho, se houver"
+    },
+    "edicao_command_id": {
+      "type": "string",
+      "description": "Identificador do comando de edi\u00e7\u00e3o no provedor (D-API). Usado para casar o evento command.result e confirmar a edi\u00e7\u00e3o sem duplicar"
+    },
+    "edicao_texto_pendente": {
+      "type": "string",
+      "description": "Novo texto enviado ao provedor aguardando confirma\u00e7\u00e3o. S\u00f3 vai para o campo texto quando o provedor confirma a edi\u00e7\u00e3o"
+    },
+    "edicao_solicitada_em": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data/hora em que o comando de edi\u00e7\u00e3o foi enviado ao provedor"
     },
     "funil_ia_status": {
       "type": "string",

@@ -9,6 +9,7 @@ import { marcarRecebidasAteResposta } from '../../shared/leituraRespostaShared.t
 import { metadadosMidiaDapi } from '../../shared/nomeMidiaShared.ts';
 import { registrarChamadaRecebidaDapi, finalizarChamadaDapi } from '../../shared/chamadaDapiShared.ts';
 import { distribuicaoNovaConversa } from '../../shared/distribuicaoLeadsShared.ts';
+import { aplicarEdicaoConfirmada, registrarFalhaEdicao } from '../../shared/edicaoMensagemShared.ts';
 
 /**
  * Webhook Oficial D-API - Endpoint Público
@@ -397,6 +398,12 @@ async function processEvent(base44, eventType, body, connection, empresaId) {
     
     case 'message.deleted':
       return await processMessageDeleted(base44, body, connection);
+
+    // Resultado real de um comando assíncrono (edição de mensagem, por exemplo).
+    // A resposta HTTP do PUT é só o aceite: o desfecho chega por aqui.
+    case 'command.result':
+    case 'command_result':
+      return await processCommandResult(base44, body, connection, empresaId);
     
     case 'contacts.upsert':
     case 'contacts.update':
@@ -425,6 +432,76 @@ async function processEvent(base44, eventType, body, connection, empresaId) {
       console.log(`ℹ️ Evento não processado: ${eventType}`);
       return { handled: false, event: eventType };
   }
+}
+
+/**
+ * Processar command.result — desfecho real de um comando assíncrono da D-API.
+ *
+ * A edição de mensagem só é aplicada no CRM quando o provedor confirma por
+ * aqui. O casamento é pelo commandId gravado na mensagem, o que torna o evento
+ * idempotente (reentrega não duplica histórico).
+ */
+async function processCommandResult(base44, body, connection, empresaId) {
+  const db = base44.asServiceRole.entities;
+  const dados = body.data ?? body.result ?? body.payload ?? {};
+  const itens = Array.isArray(dados) ? dados : [dados];
+  const resultados = [];
+
+  for (const item of itens) {
+    const commandId = item?.commandId || item?.command_id || item?.command?.id
+      || body.commandId || body.command_id || null;
+    const texto = item?.newText || item?.text || item?.command?.text || null;
+    const erro = item?.error || item?.erro || item?.message_error
+      || (item?.success === false ? (item?.message || 'Comando recusado pelo provedor') : null)
+      || (item?.status && !['success', 'sucesso', 'completed', 'done'].includes(String(item.status).toLowerCase())
+        ? String(item.message || item.status) : null);
+
+    // Diagnóstico do evento (baixo volume: só comandos assíncronos).
+    try {
+      await db.LogRecebimentoWebhook.create({
+        empresa_id: empresaId || connection?.empresa_id || 'unknown',
+        tipo_evento: 'edicao_comando',
+        instancia: connection?.session_id || null,
+        mensagem_id: commandId || '-',
+        conversa_id: '-',
+        conteudo: `command.result | ${JSON.stringify(item).slice(0, 500)}`,
+        status: erro ? 'erro' : 'sucesso',
+        mensagem_erro: erro ? String(erro).slice(0, 300) : null,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (_) {}
+
+    if (!commandId) {
+      resultados.push({ commandId: null, aplicado: false, motivo: 'sem commandId' });
+      continue;
+    }
+
+    const encontradas = await db.MensagemWhatsapp.filter(
+      { edicao_command_id: commandId },
+      '-created_date',
+      1
+    );
+    const mensagem = encontradas?.[0] || null;
+    if (!mensagem) {
+      resultados.push({ commandId, aplicado: false, motivo: 'mensagem não encontrada' });
+      continue;
+    }
+
+    if (erro) {
+      await registrarFalhaEdicao(db, mensagem.id, erro);
+      resultados.push({ commandId, aplicado: false, erro });
+      continue;
+    }
+
+    const aplicado = await aplicarEdicaoConfirmada(db, mensagem.id, {
+      textoNovo: texto || mensagem.edicao_texto_pendente,
+      usuarioId: mensagem.editado_por_id,
+      usuarioNome: mensagem.editado_por_nome,
+    });
+    resultados.push({ commandId, ...aplicado });
+  }
+
+  return { handled: true, resultados };
 }
 
 /**
