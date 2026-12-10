@@ -1116,17 +1116,6 @@ export default function BatePapo() {
           queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'active' });
         }
       }
-      if (conversaAtualId && msgData?.conversa_id === conversaAtualId) {
-        // Scroll para o final após refetch — somente se o usuário já estiver no fim
-        setTimeout(() => {
-          if (!pertoDoFimRef.current) return;
-          if (scrollAreaRef.current) {
-            const viewport = scrollAreaRef.current.querySelector('[data-radix-scroll-area-viewport]');
-            if (viewport) viewport.scrollTop = viewport.scrollHeight;
-          }
-        }, 800);
-      }
-
       if (msgData.remetente === 'cliente') reconciliarLeitura();
 
       // Notificação apenas para mensagens de cliente — apenas UMA VEZ por mensagem
@@ -1354,23 +1343,17 @@ export default function BatePapo() {
     return () => window.removeEventListener('beforeunload', handler);
   }, []);
 
-  const localizarMensagem = React.useMemo(
+  const { irAoFim, iniciarBusca } = useRolagemConversa({
+    scrollAreaRef, mensagens, conversaId: conversaSelecionadaId, escopo: escopoHistorico,
+  });
+  const buscarNoHistorico = React.useMemo(
     () => criarLocalizarMensagem(queryClient, conversaSelecionadaId),
     [queryClient, conversaSelecionadaId]
   );
-
-  // Rolagem do histórico: acompanha o fim só quando o usuário está no fim e
-  // guarda a posição de cada conversa para reabrir no mesmo ponto.
-  const { pertoDoFimRef, prepararCarregarAnteriores } = useRolagemConversa({
-    scrollAreaRef,
-    mensagens,
-    conversaId: conversaSelecionadaId,
-  });
-
+  const localizarMensagem = (alvo) => buscarNoHistorico(alvo, iniciarBusca);
   const carregarMensagensAnteriores = React.useCallback(() => {
-    prepararCarregarAnteriores();
     setLimiteMensagens(v => v + 100);
-  }, [prepararCarregarAnteriores]);
+  }, []);
 
   // Ao abrir conversa, forçar refetch do histórico e forçar atualização de status
   React.useEffect(() => {
@@ -2403,7 +2386,7 @@ export default function BatePapo() {
                     {/* Seta p/ final — oculta quando "Respondendo a:" está visível (sobreporia o X) */}
                     {conversaSelecionada && mensagens?.length > 0 && !mensagemParaResponder && (
                       <button
-                        onClick={() => mensagensEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })}
+                        onClick={irAoFim}
                         className="scroll-bottom-btn"
                         title="Ir para o final"
                         aria-label="Ir para o final"

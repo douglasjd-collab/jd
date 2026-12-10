@@ -11,11 +11,12 @@ import { base44 } from '@/api/base44Client';
  * Não exibe alertas pedindo rolagem manual — o sistema carrega e localiza sozinho.
  * Usa o ID único da mensagem retornado pela busca (não o texto).
  */
-export const criarLocalizarMensagem = (queryClient, conversaSelecionadaId) => async (idParamOrObj) => {
+export const criarLocalizarMensagem = (queryClient, conversaSelecionadaId) => async (idParamOrObj, antesDeRolar) => {
   const id = typeof idParamOrObj === 'string' ? idParamOrObj : idParamOrObj?.id;
   if (!id) return;
 
   const aplicarDestaque = (el) => {
+    antesDeRolar?.();
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.classList.add('msg-destacada');
     setTimeout(() => el.classList.remove('msg-destacada'), 3500);
