@@ -1,7 +1,7 @@
 import React from 'react';
 import { controlarHistorico } from './rolagemHistorico';
 
-export default function useRolagemConversa({ scrollAreaRef, mensagens, conversaId, escopo }) {
+export default function useRolagemConversa({ scrollAreaRef, mensagens, conversaId, escopo, sincronizado }) {
   const posicoes = React.useRef(new Map());
   const controle = React.useRef(null);
   const chave = JSON.stringify([escopo, conversaId]);
@@ -24,8 +24,8 @@ export default function useRolagemConversa({ scrollAreaRef, mensagens, conversaI
 
   const ultima = mensagens.at(-1)?.id;
   React.useLayoutEffect(() => {
-    controle.current?.atualizar(ultima);
-  }, [chave, ultima, mensagens]);
+    controle.current?.atualizar(ultima, sincronizado);
+  }, [chave, ultima, mensagens, sincronizado]);
 
   return {
     irAoFim: () => controle.current?.irAoFim(),

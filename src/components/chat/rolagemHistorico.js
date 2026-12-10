@@ -31,11 +31,12 @@ export function controlarHistorico(viewport, posicoes, chave) {
     guardar();
   }
 
-  function atualizar(id) {
+  function atualizar(id, sincronizado = true) {
     if (!id) return;
     ultima = id;
-    if (restaurando && salva.ultima !== id) irAoFim();
+    if (restaurando && sincronizado && salva.ultima !== id) irAoFim();
     else alinhar();
+    if (sincronizado) restaurando = false;
     guardar();
   }
 

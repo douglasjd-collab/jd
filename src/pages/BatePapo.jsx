@@ -759,7 +759,7 @@ export default function BatePapo() {
     : conversas;
 
   const escopoHistorico = empresaId && user?.id ? JSON.stringify([empresaId, user.id, user.colaborador_id || '']) : null;
-  const { data: mensagensCache = [], isLoading: loadingMensagens, refetch: refetchMensagens } = useQuery({
+  const { data: mensagensCache = [], isFetchedAfterMount: historicoSincronizado, isLoading: loadingMensagens, refetch: refetchMensagens } = useQuery({
     queryKey: ['mensagens-whatsapp', conversaSelecionadaId],
     initialData: () => lerHistoricoSessao(escopoHistorico, conversaSelecionadaId),
     initialDataUpdatedAt: 0,
@@ -1344,7 +1344,7 @@ export default function BatePapo() {
   }, []);
 
   const { irAoFim, iniciarBusca } = useRolagemConversa({
-    scrollAreaRef, mensagens, conversaId: conversaSelecionadaId, escopo: escopoHistorico,
+    scrollAreaRef, mensagens, conversaId: conversaSelecionadaId, escopo: escopoHistorico, sincronizado: historicoSincronizado,
   });
   const buscarNoHistorico = React.useMemo(
     () => criarLocalizarMensagem(queryClient, conversaSelecionadaId),

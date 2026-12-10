@@ -50,7 +50,7 @@ test('preserva a mensagem durante leitura, paginação e troca de cliente', () =
   controlarHistorico(p, posicoes, 'A/Sandro').atualizar('20');
   assert.equal(p.scrollTop, 175);
   const reaberto = controlarHistorico(p, posicoes, 'A/Sandro');
-  reaberto.atualizar('20');
+  reaberto.atualizar('20', false);
   p.linhas.push({ id: '21', altura: 55 });
   reaberto.atualizar('21');
   assert.equal(p.scrollTop, p.scrollHeight - 160);
