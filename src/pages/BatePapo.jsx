@@ -2037,7 +2037,8 @@ export default function BatePapo() {
                       // Contador ainda desconhecido não é zero: o badge verde só aparece
                       // com quantidade comprovada, e o relógio usa a última mensagem
                       // (cliente falou por último) como pendência comprovada.
-                      const naoVistas = naoVisualizadasPorConversa[c.id];
+                      const encerrada = c.status === 'encerrada';
+                      const naoVistas = encerrada ? 0 : naoVisualizadasPorConversa[c.id];
                       const pendenteResposta = aguardaResposta(c);
                       const isSelecionada = conversaSelecionada?.id === c.id;
                       const isApiOficial = c.provider === 'whatsapp_meta'
@@ -2152,7 +2153,7 @@ export default function BatePapo() {
                               <span className="jd-chat-message">{ultimaMsg}</span>
                               <div className="flex items-center gap-1 flex-shrink-0" onClick={e => e.stopPropagation()}>
                                 <ContadorConversa naoVisualizadas={naoVistas} pendente={pendenteResposta} />
-                                {marcadasNaoLidasManual.has(c.id) && (
+                                {!encerrada && marcadasNaoLidasManual.has(c.id) && (
                                   <span title="Marcada manualmente como não lida" className="text-xs text-amber-600">●</span>
                                 )}
                                 <DropdownMenu>

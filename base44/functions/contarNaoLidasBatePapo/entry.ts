@@ -59,6 +59,12 @@ function mapaContagem(linhas) {
  */
 async function contarLote(db, { empresaId, conversas, usuarioId, exato = true }) {
   const resultado = { nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] };
+  conversas = conversas.filter(conversa => {
+    if (conversa.status !== 'encerrada') return true;
+    resultado.nao_visualizadas[conversa.id] = 0;
+    resultado.pendente_resposta[conversa.id] = 0;
+    return false;
+  });
   const ids = conversas.map((c) => c.id).filter(Boolean);
   if (!ids.length) return resultado;
 
