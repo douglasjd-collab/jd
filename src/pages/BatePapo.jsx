@@ -1619,6 +1619,7 @@ export default function BatePapo() {
     if (c.ultimo_remetente === 'vendedor' && c.respostaConfirmadaEm &&
         c.respostaConfirmadaEm === c.data_ultima_mensagem) return false;
     const pendencia = pendentesPorConversa[c.id];
+    if (pendencia?.respostaConfirmadaEm && dataHistorico(c.data_ultima_mensagem) <= dataHistorico(pendencia.respostaConfirmadaEm)) return false;
     if (pendencia && pendencia.data === c.data_ultima_mensagem && pendencia.remetente === c.ultimo_remetente) return pendencia.quantidade > 0;
     return c.ultimo_remetente === 'cliente';
   };
