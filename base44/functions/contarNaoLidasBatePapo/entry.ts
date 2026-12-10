@@ -7,28 +7,18 @@ const tempo = (valor) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-const LIMITE_PAGINA = 3000;
-const MAX_PAGINAS = 3;
+const iso = (t) => new Date(t).toISOString();
 
-/**
- * Busca as mensagens de um filtro paginando por data_envio.
- * Devolve `completo: false` quando a janela ainda ficou truncada — nesse caso
- * ausência de mensagem NÃO significa conversa sem pendência.
- */
-async function buscarMensagensCompletas(db, filtroBase) {
-  const porId = new Map();
-  let cursor = null;
-  for (let pagina = 0; pagina < MAX_PAGINAS; pagina += 1) {
-    const filtro = cursor ? { ...filtroBase, data_envio: { $lt: cursor } } : filtroBase;
-    const lote = await db.MensagemWhatsapp.filter(filtro, '-data_envio', LIMITE_PAGINA);
-    for (const mensagem of lote) porId.set(mensagem.id, mensagem);
-    if (lote.length < LIMITE_PAGINA) return { mensagens: [...porId.values()], completo: true };
-    const ultima = lote[lote.length - 1]?.data_envio;
-    if (!ultima || ultima === cursor) break;
-    cursor = ultima;
-  }
-  return { mensagens: [...porId.values()], completo: false };
-}
+// Lotes pequenos: cada lote é independente, então um lote com problema não
+// apaga o resultado dos demais.
+const TAMANHO_LOTE = 80;
+// Contagens por conversa em paralelo, com limite para não saturar o banco.
+const CONCORRENCIA = 20;
+// Janela curta de saída, só para saber qual foi a última resposta de cada
+// conversa. Nada de varrer o histórico inteiro.
+const MENSAGENS_POR_CONVERSA = 6;
+const JANELA_MAXIMA = 2000;
+const LIMITE_BADGE = 600;
 
 /**
  * Resposta que realmente encerra a espera do cliente.
@@ -42,67 +32,173 @@ function respostaHumana(mensagem) {
   return true;
 }
 
-/**
- * Dois estados independentes por conversa:
- *
- * - `nao_visualizadas`: quantidade real de mensagens do cliente posteriores à
- *   última visualização DESTE usuário no CRM (LeituraConversaWhatsapp).
- * - `pendente_resposta`: quantidade de mensagens do cliente posteriores à
- *   última resposta humana. Só vale para conversa não encerrada/arquivada.
- *
- * Uma conversa só entra no mapa quando o dado pôde ser calculado por completo:
- * janela truncada devolve a conversa em `incompletos` e o consumidor preserva
- * o valor anterior em vez de apagar o alerta.
- */
-function contarEstados(conversas, recebidas, respostas, leituras, completude = {}) {
-  const recebidasCompletas = completude.recebidas !== false;
-  const respostasCompletas = completude.respostas !== false;
+/** Linhas de aggregate ({ conversa_id, count }) viram Map conversa_id -> número. */
+function mapaContagem(linhas) {
+  const mapa = new Map();
+  for (const linha of linhas || []) {
+    if (!linha?.conversa_id) continue;
+    const valor = Number(linha.count);
+    mapa.set(linha.conversa_id, Number.isFinite(valor) ? valor : 0);
+  }
+  return mapa;
+}
 
+/**
+ * Conta os dois estados de um lote de conversas, por conversa:
+ *
+ * - `nao_visualizadas`: mensagens do cliente posteriores à última visualização
+ *   DESTE usuário no CRM (LeituraConversaWhatsapp).
+ * - `pendente_resposta`: 1 quando o cliente está aguardando resposta humana
+ *   (o relógio laranja não mostra quantidade), 0 quando já foi respondido.
+ *
+ * Como o cálculo é feito:
+ * - conversa sem leitura gravada  -> todas as recebidas estão por visualizar
+ *   (uma contagem agrupada, sem janela de mensagens);
+ * - conversa já visualizada e sem novidade -> zero, sem consultar mensagens;
+ * - conversa com novidade -> contagem indexada por conversa.
+ *
+ * Nunca devolve zero por falha: o que não pôde ser calculado fica fora do mapa
+ * e vai para `incompletos`, então o cliente preserva o valor anterior.
+ */
+async function contarLote(db, { empresaId, conversas, usuarioId, exato = true }) {
+  const resultado = { nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] };
+  const ids = conversas.map((c) => c.id).filter(Boolean);
+  if (!ids.length) return resultado;
+
+  // 1) Leituras deste usuário (fonte da verdade de "visualizado no CRM").
+  let leituras = [];
+  try {
+    leituras = await db.LeituraConversaWhatsapp.filter(
+      { empresa_id: empresaId, usuario_id: usuarioId, conversa_id: { $in: ids } },
+      '-vista_ate',
+      3000
+    );
+  } catch (_) {
+    leituras = [];
+  }
   const vistas = new Map();
   for (const registro of leituras || []) {
     const t = tempo(registro.vista_ate);
     if (t > (vistas.get(registro.conversa_id) || 0)) vistas.set(registro.conversa_id, t);
   }
 
-  const ultimaHumana = new Map();
-  for (const mensagem of respostas || []) {
-    if (!respostaHumana(mensagem)) continue;
-    const t = tempo(mensagem.data_envio);
-    if (t > (ultimaHumana.get(mensagem.conversa_id) || 0)) ultimaHumana.set(mensagem.conversa_id, t);
+
+  // 2) Janela curta de mensagens de saída: última resposta humana e última saída.
+  const limiteJanela = Math.min(JANELA_MAXIMA, Math.max(200, ids.length * MENSAGENS_POR_CONVERSA));
+  let janela = [];
+  try {
+    janela = await db.MensagemWhatsapp.filter(
+      {
+        empresa_id: empresaId,
+        conversa_id: { $in: ids },
+        remetente: 'vendedor',
+        status: { $nin: ['erro', 'pendente'] },
+        mensagem_tecnica: { $ne: true },
+      },
+      '-data_envio',
+      limiteJanela
+    );
+  } catch (_) {
+    janela = [];
   }
 
-  const doCliente = new Map();
-  for (const mensagem of recebidas || []) {
-    if (mensagem.status === 'erro') continue;
-    const atual = doCliente.get(mensagem.conversa_id) || { naoVistas: 0, pendentes: 0 };
-    const t = tempo(mensagem.data_envio);
-    if (t > (vistas.get(mensagem.conversa_id) || 0)) atual.naoVistas += 1;
-    if (t > (ultimaHumana.get(mensagem.conversa_id) || 0)) atual.pendentes += 1;
-    doCliente.set(mensagem.conversa_id, atual);
+  // A janela vem da mais recente para a mais antiga: a primeira saída de cada
+  // conversa é a última mensagem enviada por ela.
+  const ultimaSaida = new Map();
+  for (const mensagem of janela || []) {
+    if (!ultimaSaida.has(mensagem.conversa_id)) ultimaSaida.set(mensagem.conversa_id, mensagem);
   }
 
-  const nao_visualizadas = {};
-  const pendente_resposta = {};
-  const incompletos = [];
+  // 3) Conversas sem leitura: todas as recebidas estão por visualizar.
+  const filtroCliente = { empresa_id: empresaId, remetente: 'cliente', status: { $ne: 'erro' } };
+  const semLeitura = ids.filter((id) => !vistas.has(id));
+  let totaisSemLeitura = new Map();
+  let totaisOk = true;
+  if (semLeitura.length) {
+    try {
+      const agg = await db.MensagemWhatsapp.aggregate({
+        query: { ...filtroCliente, conversa_id: { $in: semLeitura } },
+        groupBy: 'conversa_id',
+      });
+      totaisSemLeitura = mapaContagem(agg.rows);
+    } catch (erro) {
+      console.error('contarNaoLidasBatePapo: falha no total por conversa', erro?.message || erro);
+      totaisOk = false;
+    }
+  }
 
+  // 4) Conversas com leitura e novidade: contagem indexada por conversa.
+  const contagens = new Map();
+  if (exato) {
+    const paraContar = conversas
+      .filter((c) => vistas.has(c.id) && tempo(c.data_ultima_mensagem) > vistas.get(c.id))
+      .map((c) => c.id);
+
+    for (let i = 0; i < paraContar.length; i += CONCORRENCIA) {
+      const fatia = paraContar.slice(i, i + CONCORRENCIA);
+      const respostas = await Promise.all(
+        fatia.map((id) =>
+          db.MensagemWhatsapp
+            .count({ ...filtroCliente, conversa_id: id, data_envio: { $gt: iso(vistas.get(id)) } })
+            .then((n) => ({ id, n }))
+            .catch(() => ({ id, n: null }))
+        )
+      );
+      // Contagem que falhou fica fora do mapa: a conversa vai para
+      // `incompletos` e o cliente preserva o valor anterior.
+      for (const r of respostas) {
+        if (typeof r.n === 'number') contagens.set(r.id, r.n);
+      }
+    }
+  }
+
+  // 5) Monta os dois estados por conversa.
   for (const conversa of conversas) {
-    const dados = doCliente.get(conversa.id);
+    const id = conversa.id;
+    if (!id) continue;
     const encerrada = ['encerrada', 'arquivada'].includes(conversa.status);
+    const vista = vistas.get(id) || 0;
+    const ultima = tempo(conversa.data_ultima_mensagem);
 
-    if (recebidasCompletas) {
-      nao_visualizadas[conversa.id] = dados ? dados.naoVistas : 0;
+    // Não visualizadas
+    if (!vista) {
+      if (totaisOk) resultado.nao_visualizadas[id] = totaisSemLeitura.get(id) || 0;
+      else resultado.incompletos.push(id);
+    } else if (!(ultima > vista)) {
+      resultado.nao_visualizadas[id] = 0;
+    } else if (!exato) {
+      // Badge do menu: sinaliza a conversa com novidade sem pagar a contagem.
+      resultado.nao_visualizadas[id] = 1;
+    } else if (contagens.has(id)) {
+      resultado.nao_visualizadas[id] = contagens.get(id);
     } else {
-      incompletos.push(conversa.id);
+      resultado.incompletos.push(id);
     }
 
-    if (recebidasCompletas && respostasCompletas) {
-      pendente_resposta[conversa.id] = !encerrada && dados && dados.pendentes > 0 ? dados.pendentes : 0;
-    } else if (!incompletos.includes(conversa.id)) {
-      incompletos.push(conversa.id);
+    // Pendência de resposta humana: quem falou por último decide.
+    if (encerrada) {
+      resultado.pendente_resposta[id] = 0;
+      continue;
     }
+    if (conversa.ultimo_remetente === 'cliente') {
+      // Cliente falou por último: existe mensagem sem resposta humana.
+      resultado.pendente_resposta[id] = 1;
+      continue;
+    }
+    if (conversa.ultimo_remetente !== 'vendedor') {
+      resultado.pendente_resposta[id] = 0;
+      continue;
+    }
+    const saida = ultimaSaida.get(id);
+    if (saida) {
+      // Campanha, template ou mensagem técnica não respondem o cliente.
+      resultado.pendente_resposta[id] = respostaHumana(saida) ? 0 : 1;
+      continue;
+    }
+    if (!resultado.incompletos.includes(id)) resultado.incompletos.push(id);
   }
 
-  return { nao_visualizadas, pendente_resposta, incompletos };
+  return resultado;
 }
 
 // Contador do Bate-Papo: badge numérico de não visualizadas por usuário e
@@ -129,37 +225,40 @@ Deno.serve(async (req) => {
 
     const db = base44.asServiceRole.entities;
     const acesso = await carregarAcessoWhatsapp({ db, user, empresaId: empresa_id });
-    // Falha fechada: sem permissões validadas nada é contado.
-    if (acesso.erroLeitura) return Response.json({ total: 0 });
+    // Falha de permissão não é zero: o cliente preserva o alerta anterior.
+    if (acesso.erroLeitura) {
+      return Response.json({ error: 'Não foi possível validar as permissões' }, { status: 503 });
+    }
 
     if (Array.isArray(conversa_ids)) {
-      const solicitadas = [...new Set(conversa_ids.filter(id => typeof id === 'string'))].slice(0, 500);
+      const solicitadas = [...new Set(conversa_ids.filter((id) => typeof id === 'string'))].slice(0, 500);
       if (!solicitadas.length) {
         return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] });
       }
       const nao_visualizadas = {};
       const pendente_resposta = {};
       const incompletos = [];
-      // Lotes de 200 conversas: um lote de 500 truncava a janela de mensagens e
-      // as conversas fora do recorte eram contadas como "zero".
-      for (let i = 0; i < solicitadas.length; i += 200) {
-        const loteIds = solicitadas.slice(i, i + 200);
-        const candidatas = await db.ConversaWhatsapp.filter({ empresa_id, id: { $in: loteIds } }, '-data_ultima_mensagem', loteIds.length);
-        const conversas = candidatas.filter(c => podeAcessarConversa(acesso, c));
-        const ids = conversas.map(c => c.id);
-        if (!ids.length) continue;
-        const [recebidas, respostas, leituras] = await Promise.all([
-          buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }),
-          buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }),
-          db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
-        ]);
-        const parcial = contarEstados(conversas, recebidas.mensagens, respostas.mensagens, leituras, {
-          recebidas: recebidas.completo,
-          respostas: respostas.completo,
-        });
-        Object.assign(nao_visualizadas, parcial.nao_visualizadas);
-        Object.assign(pendente_resposta, parcial.pendente_resposta);
-        incompletos.push(...parcial.incompletos);
+
+      for (let i = 0; i < solicitadas.length; i += TAMANHO_LOTE) {
+        const loteIds = solicitadas.slice(i, i + TAMANHO_LOTE);
+        try {
+          const candidatas = await db.ConversaWhatsapp.filter(
+            { empresa_id, id: { $in: loteIds } },
+            '-data_ultima_mensagem',
+            loteIds.length
+          );
+          const conversas = candidatas.filter((c) => podeAcessarConversa(acesso, c));
+          if (!conversas.length) continue;
+
+          const parcial = await contarLote(db, { empresaId: empresa_id, conversas, usuarioId: user.id });
+          Object.assign(nao_visualizadas, parcial.nao_visualizadas);
+          Object.assign(pendente_resposta, parcial.pendente_resposta);
+          incompletos.push(...parcial.incompletos);
+        } catch (erro) {
+          // Lote isolado: as outras conversas continuam sendo contadas.
+          console.error('contarNaoLidasBatePapo: falha no lote', erro?.message || erro);
+          incompletos.push(...loteIds);
+        }
       }
       return Response.json({ nao_visualizadas, pendente_resposta, incompletos });
     }
@@ -170,7 +269,7 @@ Deno.serve(async (req) => {
       filtroConversas.connection_id = { $in: acesso.conexoesPermitidas };
     }
 
-    const conversas = await db.ConversaWhatsapp.filter(filtroConversas, '-data_ultima_mensagem', 5000);
+    const conversas = await db.ConversaWhatsapp.filter(filtroConversas, '-data_ultima_mensagem', LIMITE_BADGE);
 
     const ehGrupo = (c) =>
       String(c.cliente_telefone || '').includes('@g.us') ||
@@ -184,29 +283,33 @@ Deno.serve(async (req) => {
       return true;
     });
 
-    const ids = validas.map((c) => c.id);
-    if (!ids.length) return Response.json({ total: 0 });
-
-    const [recebidas, respostas, leituras] = await Promise.all([
-      buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }),
-      buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }),
-      db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
-    ]);
-
-    const { nao_visualizadas, pendente_resposta } = contarEstados(validas, recebidas.mensagens, respostas.mensagens, leituras, {
-      recebidas: recebidas.completo,
-      respostas: respostas.completo,
-    });
+    if (!validas.length) return Response.json({ total: 0 });
 
     // Badge do menu: mensagens não visualizadas contam por quantidade; quem já
     // foi visualizado mas segue sem resposta pesa 1 (o relógio da conversa).
+    // Aqui a contagem exata por conversa é dispensada para o badge responder
+    // rápido — a tela do Bate-Papo devolve os números exatos.
     let total = 0;
-    for (const id of Object.keys(nao_visualizadas)) {
-      const vistas = nao_visualizadas[id] || 0;
-      total += vistas > 0 ? vistas : ((pendente_resposta[id] || 0) > 0 ? 1 : 0);
+    for (let i = 0; i < validas.length; i += TAMANHO_LOTE) {
+      const lote = validas.slice(i, i + TAMANHO_LOTE);
+      try {
+        const parcial = await contarLote(db, {
+          empresaId: empresa_id,
+          conversas: lote,
+          usuarioId: user.id,
+          exato: false,
+        });
+        for (const id of Object.keys(parcial.nao_visualizadas)) {
+          const naoVistas = parcial.nao_visualizadas[id] || 0;
+          total += naoVistas > 0 ? naoVistas : ((parcial.pendente_resposta[id] || 0) > 0 ? 1 : 0);
+        }
+      } catch (erro) {
+        console.error('contarNaoLidasBatePapo: falha no lote do badge', erro?.message || erro);
+      }
     }
     return Response.json({ total });
   } catch (error) {
+    console.error('contarNaoLidasBatePapo:', error?.message || error);
     return Response.json({ error: error.message }, { status: 500 });
   }
 });

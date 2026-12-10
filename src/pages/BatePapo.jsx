@@ -2021,8 +2021,14 @@ export default function BatePapo() {
                       // Dois estados independentes: não visualizadas no CRM (badge verde)
                       // e cliente aguardando resposta humana (relógio laranja). A seleção
                       // não apaga nada: quem apaga é a leitura gravada no CRM.
-                      const naoVistas = naoVisualizadasPorConversa[c.id] ?? 0;
-                      const pendenteResposta = (pendentesPorConversa[c.id] || 0) > 0;
+                      // Contador ainda desconhecido não é zero: o badge verde só aparece
+                      // com quantidade comprovada, e o relógio usa a última mensagem
+                      // (cliente falou por último) como pendência comprovada.
+                      const naoVistas = naoVisualizadasPorConversa[c.id];
+                      const pendenteContado = pendentesPorConversa[c.id];
+                      const pendenteResposta = pendenteContado === undefined
+                        ? (c.status === 'ativa' && c.ultimo_remetente === 'cliente')
+                        : pendenteContado > 0;
                       const isSelecionada = conversaSelecionada?.id === c.id;
                       const isApiOficial = c.provider === 'whatsapp_meta'
                         || c.canal_origem === 'meta'
