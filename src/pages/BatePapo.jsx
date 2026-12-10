@@ -842,8 +842,10 @@ export default function BatePapo() {
   // Leitura confirmada: atualiza SOMENTE o contador da conversa alvo, com o
   // valor autoritativo devolvido pelo backend. A pendência (relógio laranja)
   // não é tocada por aqui.
+  const versoesLeitura = useRef(new Map());
   const aplicarLeituraConfirmada = React.useCallback(({ conversaId, naoVisualizadas }) => {
     if (!conversaId || typeof naoVisualizadas !== 'number') return;
+    versoesLeitura.current.set(conversaId, (versoesLeitura.current.get(conversaId) || 0) + 1);
     setContadoresConversa(prev => ({
       naoVisualizadas: { ...(prev?.naoVisualizadas || {}), [conversaId]: Math.max(0, naoVisualizadas) },
       pendentes: prev?.pendentes || {},
@@ -874,7 +876,7 @@ export default function BatePapo() {
   // incompleta ou lote com falha preserva o alerta em vez de zerá-lo.
   useContadoresNaoLidas({
     empresaId, user, conversas, conversaIdsKey, revisaoLeitura, crmEmFoco,
-    aoAtualizar: setContadoresConversa,
+    versoesLeitura, aoAtualizar: setContadoresConversa,
   });
 
   // Navegação interna do alerta: usa a conversa em cache e preserva a página.
@@ -1640,20 +1642,19 @@ export default function BatePapo() {
   }))].sort((a,b) => dataHistorico(a.data_envio || a.created_date) - dataHistorico(b.data_envio || b.created_date)), [mensagens, notasChat.notas]);
 
   // Conversas válidas — exclui grupos, broadcast e LID (apenas contatos individuais)
-  const conversasValidas = React.useMemo(() => conversas.filter(c => {
-    if (!c || !c.id || !c.cliente_telefone) return false;
-    if (isGrupo(c)) return false;
-    const tel = (c.cliente_telefone || '').replace(/\D/g, '');
-    if (c.cliente_telefone?.includes('@lid') || tel.startsWith('lid_')) return false;
-    return tel.length >= 8;
-  }), [conversas]);
+  const conversaDisponivel = c => !!(c?.id && (c.cliente_telefone || c.whatsapp_id)) &&
+    c.bloqueado !== true && c.bloqueado !== 'true';
+  const conversasValidas = conversas.filter(c => conversaDisponivel(c) && !isGrupo(c));
+  const aguardaResposta = c => c.status === 'ativa' && (pendentesPorConversa[c.id] === undefined
+    ? c.ultimo_remetente === 'cliente'
+    : pendentesPorConversa[c.id] > 0);
 
   // Conversas de grupos
   const conversasGrupos = React.useMemo(() => conversas.filter(c => isGrupo(c) && c.bloqueado !== true && c.bloqueado !== 'true'), [conversas]);
 
   // Verifica se ainda há atendente ativo (dentro dos 10 minutos)
   const atendenteDentroDoTempo = (c) => {
-    if (!c.responsavel_expira_em) return false;
+    if (!c.responsavel_id || !c.responsavel_expira_em) return false;
     return new Date(c.responsavel_expira_em) > new Date();
   };
 
@@ -1662,7 +1663,7 @@ export default function BatePapo() {
     if (c.status !== 'ativa') return false;
     if (c.atendimento_prioritario) return false; // prioritárias não vão para Esperando
     if (atendenteDentroDoTempo(c)) return false; // ainda em atendimento, não vai para espera
-    return ((pendentesPorConversa[c.id] || 0) > 0 || c.ultimo_remetente === 'cliente');
+    return aguardaResposta(c);
   };
   // Conversa está em atendimento: atendente respondeu nos últimos 15 min OU sem remetente definido
   const estaEmAtendimentoFiltro = (c) => c.status === 'ativa' && !estaEmEsperaFiltro(c);
@@ -1671,11 +1672,11 @@ export default function BatePapo() {
   const ehTransferidaAtiva = (c) => !isGrupo(c) && c.status === 'ativa' && !!c.responsavel_id && c.atendimento_transferido_para_id === c.responsavel_id && atendenteDentroDoTempo(c);
   const ehFinalizada = (c) => !isGrupo(c) && c.status === 'encerrada';
   const contadoresLocais = {
-    todas: conversas.filter(c => c.status !== 'campanha' && c.bloqueado !== true && c.bloqueado !== 'true').length,
+    todas: conversas.filter(c => conversaDisponivel(c) && (isGrupo(c) || c.status !== 'campanha')).length,
     espera: conversasValidas.filter(c => estaEmEsperaFiltro(c)).length,
     ativa: conversasValidas.filter(c => estaEmAtendimentoFiltro(c)).length,
-    transferida: conversas.filter(ehTransferidaAtiva).length,
-    encerrada: conversas.filter(ehFinalizada).length,
+    transferida: conversasValidas.filter(ehTransferidaAtiva).length,
+    encerrada: conversasValidas.filter(ehFinalizada).length,
     meu: conversasValidas.filter(c => c.status === 'ativa' && atendenteDentroDoTempo(c) && c.responsavel_id === (user?.colaborador_id || user?.id)).length,
     grupos: conversasGrupos.length,
     campanhas: conversas.filter(c => !isGrupo(c) && c.status === 'campanha').length,
@@ -1692,9 +1693,7 @@ export default function BatePapo() {
 
   const conversasFiltradas = conversasFonte
     .filter(c => {
-      if (!c || !c.id) return false;
-      const temIdentificador = c.cliente_telefone || c.whatsapp_id;
-      if (!temIdentificador) return false;
+      if (!conversaDisponivel(c)) return false;
 
       // Pesquisa dentro do filtro ativo — inclui nome do contato no CRM (que pode ter apelidos)
       if (searchConversas) {
@@ -2039,10 +2038,7 @@ export default function BatePapo() {
                       // com quantidade comprovada, e o relógio usa a última mensagem
                       // (cliente falou por último) como pendência comprovada.
                       const naoVistas = naoVisualizadasPorConversa[c.id];
-                      const pendenteContado = pendentesPorConversa[c.id];
-                      const pendenteResposta = pendenteContado === undefined
-                        ? (c.status === 'ativa' && c.ultimo_remetente === 'cliente')
-                        : pendenteContado > 0;
+                      const pendenteResposta = aguardaResposta(c);
                       const isSelecionada = conversaSelecionada?.id === c.id;
                       const isApiOficial = c.provider === 'whatsapp_meta'
                         || c.canal_origem === 'meta'

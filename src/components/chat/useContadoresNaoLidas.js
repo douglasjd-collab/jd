@@ -34,6 +34,7 @@ export function useContadoresNaoLidas({
   conversaIdsKey,
   revisaoLeitura,
   crmEmFoco,
+  versoesLeitura,
   aoAtualizar,
 }) {
   const escopo = useMemo(() => {
@@ -79,6 +80,8 @@ export function useContadoresNaoLidas({
         pendenteRef.current = true;
         return;
       }
+      if (cancelado) return;
+      const versoesInicio = new Map(versoesLeitura.current);
       rodandoRef.current = true;
       try {
         const naoVisualizadas = {};
@@ -128,7 +131,7 @@ export function useContadoresNaoLidas({
             if (anterioresPendentes[id] !== undefined) novoPendentes[id] = anterioresPendentes[id];
           });
           Object.entries(naoVisualizadas).forEach(([id, valor]) => {
-            if (validos.has(id)) novoVistas[id] = valor;
+            if (validos.has(id) && versoesInicio.get(id) === versoesLeitura.current.get(id)) novoVistas[id] = valor;
           });
           Object.entries(pendentes).forEach(([id, valor]) => {
             if (validos.has(id)) novoPendentes[id] = valor;
@@ -152,7 +155,7 @@ export function useContadoresNaoLidas({
     // Rodada em andamento com dados novos: apenas sinaliza (sem novo timer).
     if (rodandoRef.current) {
       pendenteRef.current = true;
-      return;
+      return () => { cancelado = true; };
     }
 
     const timer = setTimeout(() => { void executar(); }, ESPERA_MS);
