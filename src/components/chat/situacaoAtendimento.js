@@ -6,8 +6,9 @@
  * A bolinha nunca deve indicar quem está atendendo, e a resposta enviada pelo
  * CRM ou pelo celular (já sincronizada) nunca deve deixar a bolinha acesa.
  */
-export const temMensagemNaoVista = ({ naoLidas = 0, selecionada = false } = {}) =>
-  !selecionada && naoLidas > 0;
+// A seleção na lista não apaga o alerta: só a leitura gravada no CRM zera a
+// contagem de não visualizadas.
+export const temMensagemNaoVista = ({ naoLidas = 0 } = {}) => naoLidas > 0;
 
 /**
  * Rótulo da situação do atendimento, derivado apenas do estado da conversa.

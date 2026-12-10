@@ -166,6 +166,38 @@
   justify-content: center;
 }
 
+/* Relógio laranja: cliente aguardando resposta humana, sem mensagem não
+   visualizada. Mesma altura do badge verde para o cartão não crescer. */
+.jd-chat-aguardando {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  max-width: 132px;
+  overflow: hidden;
+  color: #ea580c;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.jd-chat-aguardando-icone {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.jd-chat-aguardando-texto {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 380px) {
+  .jd-chat-aguardando-texto { display: none; }
+}
+
 .jd-chat-menu {
   flex-shrink: 0;
   color: #9ca3af;

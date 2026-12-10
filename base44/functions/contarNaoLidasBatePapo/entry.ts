@@ -31,86 +31,87 @@ async function buscarMensagensCompletas(db, filtroBase) {
 }
 
 /**
- * Quantas mensagens do cliente ainda pesam como alerta em cada conversa.
- * - `naoVistas`: mensagens posteriores à última visualização do usuário no CRM.
- * - `aguardando`: o cliente falou depois da última resposta humana.
- * A conversa vale no mínimo 1 enquanto estiver pendente, para o alerta nunca
- * desaparecer sem que o atendente tenha visto e respondido.
+ * Resposta que realmente encerra a espera do cliente.
+ * Mensagem automática, de IA, técnica ou disparo de campanha/template não
+ * contam como resposta humana, mesmo quando gravadas em nome de um usuário.
  */
-function contarPendentes(conversas, recebidas, respostas, leituras, completude = {}) {
+function respostaHumana(mensagem) {
+  if (!mensagemHumanaEnviada(mensagem)) return false;
+  const texto = String(mensagem.texto || '').trim();
+  if (texto.startsWith('{"__template"')) return false;
+  return true;
+}
+
+/**
+ * Dois estados independentes por conversa:
+ *
+ * - `nao_visualizadas`: quantidade real de mensagens do cliente posteriores à
+ *   última visualização DESTE usuário no CRM (LeituraConversaWhatsapp).
+ * - `pendente_resposta`: quantidade de mensagens do cliente posteriores à
+ *   última resposta humana. Só vale para conversa não encerrada/arquivada.
+ *
+ * Uma conversa só entra no mapa quando o dado pôde ser calculado por completo:
+ * janela truncada devolve a conversa em `incompletos` e o consumidor preserva
+ * o valor anterior em vez de apagar o alerta.
+ */
+function contarEstados(conversas, recebidas, respostas, leituras, completude = {}) {
   const recebidasCompletas = completude.recebidas !== false;
   const respostasCompletas = completude.respostas !== false;
+
   const vistas = new Map();
   for (const registro of leituras || []) {
     const t = tempo(registro.vista_ate);
     if (t > (vistas.get(registro.conversa_id) || 0)) vistas.set(registro.conversa_id, t);
   }
 
-  const ultimaResposta = new Map();
   const ultimaHumana = new Map();
   for (const mensagem of respostas || []) {
+    if (!respostaHumana(mensagem)) continue;
     const t = tempo(mensagem.data_envio);
-    if (t > (ultimaResposta.get(mensagem.conversa_id) || 0)) ultimaResposta.set(mensagem.conversa_id, t);
-    if (!mensagemHumanaEnviada(mensagem)) continue;
     if (t > (ultimaHumana.get(mensagem.conversa_id) || 0)) ultimaHumana.set(mensagem.conversa_id, t);
   }
 
   const doCliente = new Map();
   for (const mensagem of recebidas || []) {
     if (mensagem.status === 'erro') continue;
-    const atual = doCliente.get(mensagem.conversa_id) || { ultima: 0, pendentes: 0, naoVistas: 0 };
+    const atual = doCliente.get(mensagem.conversa_id) || { naoVistas: 0, pendentes: 0 };
     const t = tempo(mensagem.data_envio);
-    if (t > atual.ultima) atual.ultima = t;
-    if (t > (ultimaResposta.get(mensagem.conversa_id) || 0)) atual.pendentes += 1;
     if (t > (vistas.get(mensagem.conversa_id) || 0)) atual.naoVistas += 1;
+    if (t > (ultimaHumana.get(mensagem.conversa_id) || 0)) atual.pendentes += 1;
     doCliente.set(mensagem.conversa_id, atual);
   }
 
-  const resultado = {};
+  const nao_visualizadas = {};
+  const pendente_resposta = {};
   const incompletos = [];
+
   for (const conversa of conversas) {
     const dados = doCliente.get(conversa.id);
-    if (!dados) {
-      // Sem mensagem do cliente no recorte consultado. Só é zero de verdade se a
-      // consulta foi completa: janela truncada não pode apagar o alerta existente.
-      if (recebidasCompletas) resultado[conversa.id] = 0;
-      else incompletos.push(conversa.id);
-      continue;
-    }
-    const pendentes = dados.pendentes || 0;
-    // Sem as respostas completas não é possível afirmar que a pendência continua.
-    if (pendentes > 0 && !respostasCompletas) {
-      incompletos.push(conversa.id);
-      continue;
-    }
-    const aguardandoHumano = conversa.status === 'ativa'
-      && dados.ultima > (ultimaHumana.get(conversa.id) || 0);
-    // Lote que o cliente mandou e ninguém respondeu: conta as mensagens.
-    if (pendentes > 0) {
-      resultado[conversa.id] = pendentes;
-    } else if (aguardandoHumano || (dados.naoVistas || 0) > 0) {
-      // Já respondida (pelo celular, por automação ou IA), mas ainda não aberta
-      // no CRM, ou aguardando resposta humana: mantém 1 alerta na conversa.
-      resultado[conversa.id] = 1;
+    const encerrada = ['encerrada', 'arquivada'].includes(conversa.status);
+
+    if (recebidasCompletas) {
+      nao_visualizadas[conversa.id] = dados ? dados.naoVistas : 0;
     } else {
-      resultado[conversa.id] = 0;
+      incompletos.push(conversa.id);
+    }
+
+    if (recebidasCompletas && respostasCompletas) {
+      pendente_resposta[conversa.id] = !encerrada && dados && dados.pendentes > 0 ? dados.pendentes : 0;
+    } else if (!incompletos.includes(conversa.id)) {
+      incompletos.push(conversa.id);
     }
   }
-  return { por_conversa: resultado, incompletos };
+
+  return { nao_visualizadas, pendente_resposta, incompletos };
 }
 
-// Contador do badge "Bate - Papo" no menu e da bolinha das conversas.
+// Contador do Bate-Papo: badge numérico de não visualizadas por usuário e
+// pendência de resposta humana, mantidos separados.
 //
 // O alerta acompanha o que o ATENDENTE ainda precisa fazer no CRM — nunca o que
-// o aparelho ou o provedor marcaram como lido. Duas situações mantêm o alerta:
-//   1. mensagens do cliente que ESTE usuário ainda não visualizou no CRM
-//      (LeituraConversaWhatsapp), mesmo que tenham sido lidas no celular;
-//   2. conversa em que o cliente falou por último e ainda não recebeu resposta
-//      humana — mensagem automática, campanha, IA ou envio pelo celular não
-//      contam como resposta.
-// Uma resposta pelo celular, uma leitura no aparelho (chats.update) ou um
-// disparo automático não apagam mais o alerta: ele só sai quando o atendente
-// abre a conversa no CRM e responde.
+// o aparelho ou o provedor marcaram como lido. Ler no celular, responder pelo
+// celular ou um disparo automático não apagam o badge de não visualizadas; ele
+// só sai quando o atendente abre a conversa no CRM (marcarConversaVistaBatePapo).
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -133,8 +134,11 @@ Deno.serve(async (req) => {
 
     if (Array.isArray(conversa_ids)) {
       const solicitadas = [...new Set(conversa_ids.filter(id => typeof id === 'string'))].slice(0, 500);
-      if (!solicitadas.length) return Response.json({ por_conversa: {}, incompletos: [] });
-      const por_conversa = {};
+      if (!solicitadas.length) {
+        return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] });
+      }
+      const nao_visualizadas = {};
+      const pendente_resposta = {};
       const incompletos = [];
       // Lotes de 200 conversas: um lote de 500 truncava a janela de mensagens e
       // as conversas fora do recorte eram contadas como "zero".
@@ -149,14 +153,15 @@ Deno.serve(async (req) => {
           buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }),
           db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
         ]);
-        const parcial = contarPendentes(conversas, recebidas.mensagens, respostas.mensagens, leituras, {
+        const parcial = contarEstados(conversas, recebidas.mensagens, respostas.mensagens, leituras, {
           recebidas: recebidas.completo,
           respostas: respostas.completo,
         });
-        Object.assign(por_conversa, parcial.por_conversa);
+        Object.assign(nao_visualizadas, parcial.nao_visualizadas);
+        Object.assign(pendente_resposta, parcial.pendente_resposta);
         incompletos.push(...parcial.incompletos);
       }
-      return Response.json({ por_conversa, incompletos });
+      return Response.json({ nao_visualizadas, pendente_resposta, incompletos });
     }
 
     const filtroConversas = { empresa_id, status: 'ativa' };
@@ -188,11 +193,18 @@ Deno.serve(async (req) => {
       db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
     ]);
 
-    const { por_conversa: porConversa } = contarPendentes(validas, recebidas.mensagens, respostas.mensagens, leituras, {
+    const { nao_visualizadas, pendente_resposta } = contarEstados(validas, recebidas.mensagens, respostas.mensagens, leituras, {
       recebidas: recebidas.completo,
       respostas: respostas.completo,
     });
-    const total = Object.values(porConversa).reduce((soma, valor) => soma + valor, 0);
+
+    // Badge do menu: mensagens não visualizadas contam por quantidade; quem já
+    // foi visualizado mas segue sem resposta pesa 1 (o relógio da conversa).
+    let total = 0;
+    for (const id of Object.keys(nao_visualizadas)) {
+      const vistas = nao_visualizadas[id] || 0;
+      total += vistas > 0 ? vistas : ((pendente_resposta[id] || 0) > 0 ? 1 : 0);
+    }
     return Response.json({ total });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });
