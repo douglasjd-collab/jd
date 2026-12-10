@@ -409,7 +409,9 @@ export default function BatePapo() {
   const timerLeituraRef = React.useRef(null);
   const reconciliarLeitura = React.useCallback(() => {
     clearTimeout(timerLeituraRef.current);
-    timerLeituraRef.current = setTimeout(() => setRevisaoLeitura(v => v + 1), 350);
+    // Rajadas de mensagens/recibos não podem gerar uma rodada de contagem cada:
+    // a contagem percorre centenas de conversas, então agrupa os eventos.
+    timerLeituraRef.current = setTimeout(() => setRevisaoLeitura(v => v + 1), 1000);
   }, []);
   useEffect(() => () => clearTimeout(timerLeituraRef.current), []);
   // Dois estados independentes por conversa: { naoVisualizadas: {id: n}, pendentes: {id: n} }

@@ -11,13 +11,19 @@
 // - Os dois estados são mesclados separadamente: uma falha ao calcular a
 //   pendência não apaga a contagem de não visualizadas, e vice-versa.
 // - O mapa só é limpo quando muda o escopo (empresa, usuário ou permissões).
-// - Nada de polling novo: a rodada é disparada pelos mesmos eventos de antes
-//   (lista de conversas, revisão de leitura e foco do CRM).
+// - UMA RODADA POR VEZ: a contagem percorre centenas de conversas e leva alguns
+//   segundos. Rodadas sobrepostas (mensagens chegando, foco, envio) saturam o
+//   backend — 503 na contagem e erro no restante da tela. Enquanto uma rodada
+//   roda, novas solicitações só marcam que há trabalho pendente e uma única
+//   rodada extra acontece ao final, já com os dados mais recentes.
+// - Aba em segundo plano não recalcula: o retorno do foco dispara a rodada.
 
 import { useEffect, useMemo, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 
 const TAMANHO_LOTE = 500;
+const ESPERA_MS = 350;
+const ESPERA_EXTRA_MS = 400;
 
 const mapaValido = (mapa) => mapa && typeof mapa === 'object' && !Array.isArray(mapa);
 
@@ -48,9 +54,16 @@ export function useContadoresNaoLidas({
     user?.data?.whatsapp_permissoes_json,
   ]);
   const escopoRef = useRef(null);
+  // Controle de rodada única (sem chamadas sobrepostas).
+  const rodandoRef = useRef(false);
+  const pendenteRef = useRef(false);
+  const executarRef = useRef(null);
+  const extraRef = useRef(null);
 
   useEffect(() => {
     if (!empresaId || !conversas?.length || !escopo) return;
+    // Aba em segundo plano não recalcula: o retorno do foco dispara de novo.
+    if (document.visibilityState === 'hidden') return;
 
     if (escopoRef.current !== escopo) {
       escopoRef.current = escopo;
@@ -59,64 +72,93 @@ export function useContadoresNaoLidas({
 
     let cancelado = false;
     const ids = conversas.map(c => c.id).filter(Boolean);
-    const timer = setTimeout(async () => {
-      const naoVisualizadas = {};
-      const pendentes = {};
 
-      for (let i = 0; i < ids.length && !cancelado; i += TAMANHO_LOTE) {
-        let resposta;
-        try {
-          resposta = await base44.functions.invoke('contarNaoLidasBatePapo', {
-            empresa_id: empresaId,
-            conversa_ids: ids.slice(i, i + TAMANHO_LOTE),
-          });
-        } catch {
-          continue; // um lote que falhou não apaga os alertas dos outros
+    const executar = async () => {
+      // Já existe uma rodada em andamento: agenda apenas uma extra ao final.
+      if (rodandoRef.current) {
+        pendenteRef.current = true;
+        return;
+      }
+      rodandoRef.current = true;
+      try {
+        const naoVisualizadas = {};
+        const pendentes = {};
+
+        for (let i = 0; i < ids.length && !cancelado; i += TAMANHO_LOTE) {
+          let resposta;
+          try {
+            resposta = await base44.functions.invoke('contarNaoLidasBatePapo', {
+              empresa_id: empresaId,
+              conversa_ids: ids.slice(i, i + TAMANHO_LOTE),
+            });
+          } catch {
+            continue; // um lote que falhou não apaga os alertas dos outros
+          }
+          const mapaVistas = resposta?.data?.nao_visualizadas;
+          const mapaPendentes = resposta?.data?.pendente_resposta;
+          if (mapaValido(mapaVistas)) {
+            Object.entries(mapaVistas).forEach(([id, valor]) => {
+              if (typeof valor === 'number' && Number.isFinite(valor)) {
+                naoVisualizadas[id] = Math.max(0, valor);
+              }
+            });
+          }
+          if (mapaValido(mapaPendentes)) {
+            Object.entries(mapaPendentes).forEach(([id, valor]) => {
+              if (typeof valor === 'number' && Number.isFinite(valor)) {
+                pendentes[id] = Math.max(0, valor);
+              }
+            });
+          }
         }
-        const mapaVistas = resposta?.data?.nao_visualizadas;
-        const mapaPendentes = resposta?.data?.pendente_resposta;
-        if (mapaValido(mapaVistas)) {
-          Object.entries(mapaVistas).forEach(([id, valor]) => {
-            if (typeof valor === 'number' && Number.isFinite(valor)) {
-              naoVisualizadas[id] = Math.max(0, valor);
-            }
+
+        if (cancelado) return;
+
+        aoAtualizar(prev => {
+          const validos = new Set(ids);
+          const anterior = prev || {};
+          const anterioresVistas = anterior.naoVisualizadas || {};
+          const anterioresPendentes = anterior.pendentes || {};
+          const novoVistas = {};
+          const novoPendentes = {};
+
+          // Quem não veio nesta rodada mantém o valor anterior.
+          validos.forEach(id => {
+            if (anterioresVistas[id] !== undefined) novoVistas[id] = anterioresVistas[id];
+            if (anterioresPendentes[id] !== undefined) novoPendentes[id] = anterioresPendentes[id];
           });
-        }
-        if (mapaValido(mapaPendentes)) {
-          Object.entries(mapaPendentes).forEach(([id, valor]) => {
-            if (typeof valor === 'number' && Number.isFinite(valor)) {
-              pendentes[id] = Math.max(0, valor);
-            }
+          Object.entries(naoVisualizadas).forEach(([id, valor]) => {
+            if (validos.has(id)) novoVistas[id] = valor;
           });
+          Object.entries(pendentes).forEach(([id, valor]) => {
+            if (validos.has(id)) novoPendentes[id] = valor;
+          });
+
+          return { naoVisualizadas: novoVistas, pendentes: novoPendentes };
+        });
+      } finally {
+        rodandoRef.current = false;
+        if (pendenteRef.current) {
+          pendenteRef.current = false;
+          if (document.visibilityState !== 'hidden') {
+            clearTimeout(extraRef.current);
+            extraRef.current = setTimeout(() => executarRef.current?.(), ESPERA_EXTRA_MS);
+          }
         }
       }
+    };
+    executarRef.current = executar;
 
-      if (cancelado) return;
+    // Rodada em andamento com dados novos: apenas sinaliza (sem novo timer).
+    if (rodandoRef.current) {
+      pendenteRef.current = true;
+      return;
+    }
 
-      aoAtualizar(prev => {
-        const validos = new Set(ids);
-        const anterior = prev || {};
-        const anterioresVistas = anterior.naoVisualizadas || {};
-        const anterioresPendentes = anterior.pendentes || {};
-        const novoVistas = {};
-        const novoPendentes = {};
-
-        // Quem não veio nesta rodada mantém o valor anterior.
-        validos.forEach(id => {
-          if (anterioresVistas[id] !== undefined) novoVistas[id] = anterioresVistas[id];
-          if (anterioresPendentes[id] !== undefined) novoPendentes[id] = anterioresPendentes[id];
-        });
-        Object.entries(naoVisualizadas).forEach(([id, valor]) => {
-          if (validos.has(id)) novoVistas[id] = valor;
-        });
-        Object.entries(pendentes).forEach(([id, valor]) => {
-          if (validos.has(id)) novoPendentes[id] = valor;
-        });
-
-        return { naoVisualizadas: novoVistas, pendentes: novoPendentes };
-      });
-    }, 350);
+    const timer = setTimeout(() => { void executar(); }, ESPERA_MS);
 
     return () => { cancelado = true; clearTimeout(timer); };
   }, [empresaId, escopo, conversaIdsKey, revisaoLeitura, crmEmFoco, aoAtualizar]);
+
+  useEffect(() => () => clearTimeout(extraRef.current), []);
 }

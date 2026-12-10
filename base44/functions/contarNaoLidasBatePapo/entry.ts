@@ -9,9 +9,6 @@ const tempo = (valor) => {
 
 const iso = (t) => new Date(t).toISOString();
 
-// Lotes pequenos: cada lote é independente, então um lote com problema não
-// apaga o resultado dos demais.
-const TAMANHO_LOTE = 80;
 // Contagens por conversa em paralelo, com limite para não saturar o banco.
 const CONCORRENCIA = 20;
 // Janela curta de saída, só para saber qual foi a última resposta de cada
@@ -84,22 +81,29 @@ async function contarLote(db, { empresaId, conversas, usuarioId, exato = true })
 
 
   // 2) Janela curta de mensagens de saída: última resposta humana e última saída.
-  const limiteJanela = Math.min(JANELA_MAXIMA, Math.max(200, ids.length * MENSAGENS_POR_CONVERSA));
+  // Somente conversas cuja última mensagem saiu pelo CRM precisam dessa janela —
+  // restringir a consulta corta o tempo da rodada sem mudar o resultado.
+  const precisamSaida = conversas
+    .filter((c) => c.ultimo_remetente === 'vendedor')
+    .map((c) => c.id);
+  const limiteJanela = Math.min(JANELA_MAXIMA, Math.max(200, precisamSaida.length * MENSAGENS_POR_CONVERSA));
   let janela = [];
-  try {
-    janela = await db.MensagemWhatsapp.filter(
-      {
-        empresa_id: empresaId,
-        conversa_id: { $in: ids },
-        remetente: 'vendedor',
-        status: { $nin: ['erro', 'pendente'] },
-        mensagem_tecnica: { $ne: true },
-      },
-      '-data_envio',
-      limiteJanela
-    );
-  } catch (_) {
-    janela = [];
+  if (precisamSaida.length) {
+    try {
+      janela = await db.MensagemWhatsapp.filter(
+        {
+          empresa_id: empresaId,
+          conversa_id: { $in: precisamSaida },
+          remetente: 'vendedor',
+          status: { $nin: ['erro', 'pendente'] },
+          mensagem_tecnica: { $ne: true },
+        },
+        '-data_envio',
+        limiteJanela
+      );
+    } catch (_) {
+      janela = [];
+    }
   }
 
   // A janela vem da mais recente para a mais antiga: a primeira saída de cada
@@ -235,32 +239,26 @@ Deno.serve(async (req) => {
       if (!solicitadas.length) {
         return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] });
       }
-      const nao_visualizadas = {};
-      const pendente_resposta = {};
-      const incompletos = [];
-
-      for (let i = 0; i < solicitadas.length; i += TAMANHO_LOTE) {
-        const loteIds = solicitadas.slice(i, i + TAMANHO_LOTE);
-        try {
-          const candidatas = await db.ConversaWhatsapp.filter(
-            { empresa_id, id: { $in: loteIds } },
-            '-data_ultima_mensagem',
-            loteIds.length
-          );
-          const conversas = candidatas.filter((c) => podeAcessarConversa(acesso, c));
-          if (!conversas.length) continue;
-
-          const parcial = await contarLote(db, { empresaId: empresa_id, conversas, usuarioId: user.id });
-          Object.assign(nao_visualizadas, parcial.nao_visualizadas);
-          Object.assign(pendente_resposta, parcial.pendente_resposta);
-          incompletos.push(...parcial.incompletos);
-        } catch (erro) {
-          // Lote isolado: as outras conversas continuam sendo contadas.
-          console.error('contarNaoLidasBatePapo: falha no lote', erro?.message || erro);
-          incompletos.push(...loteIds);
+      // UMA passada para o lote inteiro. Repetir leituras/janela/agregado a cada
+      // 80 conversas multiplicava o custo: a rodada passava de 20s, chamadas se
+      // sobrepunham e o backend recusava (503). Falha aqui devolve tudo como
+      // incompleto e o cliente preserva os valores que já tinha.
+      try {
+        const candidatas = await db.ConversaWhatsapp.filter(
+          { empresa_id, id: { $in: solicitadas } },
+          '-data_ultima_mensagem',
+          solicitadas.length
+        );
+        const conversas = candidatas.filter((c) => podeAcessarConversa(acesso, c));
+        if (!conversas.length) {
+          return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] });
         }
+        const parcial = await contarLote(db, { empresaId: empresa_id, conversas, usuarioId: user.id });
+        return Response.json(parcial);
+      } catch (erro) {
+        console.error('contarNaoLidasBatePapo: falha na contagem', erro?.message || erro);
+        return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, incompletos: solicitadas });
       }
-      return Response.json({ nao_visualizadas, pendente_resposta, incompletos });
     }
 
     const filtroConversas = { empresa_id, status: 'ativa' };
@@ -289,23 +287,24 @@ Deno.serve(async (req) => {
     // foi visualizado mas segue sem resposta pesa 1 (o relógio da conversa).
     // Aqui a contagem exata por conversa é dispensada para o badge responder
     // rápido — a tela do Bate-Papo devolve os números exatos.
+    // Uma única passada também no badge do menu: repetir o agregado a cada lote
+    // consumia o limite de agregados da empresa e derrubava a contagem.
     let total = 0;
-    for (let i = 0; i < validas.length; i += TAMANHO_LOTE) {
-      const lote = validas.slice(i, i + TAMANHO_LOTE);
-      try {
-        const parcial = await contarLote(db, {
-          empresaId: empresa_id,
-          conversas: lote,
-          usuarioId: user.id,
-          exato: false,
-        });
-        for (const id of Object.keys(parcial.nao_visualizadas)) {
-          const naoVistas = parcial.nao_visualizadas[id] || 0;
-          total += naoVistas > 0 ? naoVistas : ((parcial.pendente_resposta[id] || 0) > 0 ? 1 : 0);
-        }
-      } catch (erro) {
-        console.error('contarNaoLidasBatePapo: falha no lote do badge', erro?.message || erro);
+    try {
+      const parcial = await contarLote(db, {
+        empresaId: empresa_id,
+        conversas: validas,
+        usuarioId: user.id,
+        exato: false,
+      });
+      for (const id of Object.keys(parcial.nao_visualizadas)) {
+        const naoVistas = parcial.nao_visualizadas[id] || 0;
+        total += naoVistas > 0 ? naoVistas : ((parcial.pendente_resposta[id] || 0) > 0 ? 1 : 0);
       }
+    } catch (erro) {
+      console.error('contarNaoLidasBatePapo: falha no badge', erro?.message || erro);
+      // Sem contagem confiável o menu preserva o número anterior.
+      return Response.json({ error: 'Não foi possível contar agora' }, { status: 503 });
     }
     return Response.json({ total });
   } catch (error) {
