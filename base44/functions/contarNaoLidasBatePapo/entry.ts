@@ -1,13 +1,82 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { carregarAcessoWhatsapp, podeAcessarConversa } from '../../shared/acessoWhatsappShared.ts';
+import { mensagemHumanaEnviada } from '../../shared/atendimentoAlertaShared.ts';
 
-// Contador do badge "Bate - Papo" no menu.
-// Regra: conta as mensagens RECEBIDAS do cliente que ainda NÃO foram
-// visualizadas no CRM (status diferente de "lida"). Assim que o atendente abre
-// a conversa, ela deixa de pesar no contador — mesmo sem responder.
-// Também valem as regras de atendimento: só conversas em andamento (status
-// ativa) com o cliente aguardando, fora grupos, bloqueadas e disparos de
-// campanha; e apenas as conexões liberadas para o usuário.
+const tempo = (valor) => {
+  const t = valor ? new Date(valor).getTime() : 0;
+  return Number.isFinite(t) ? t : 0;
+};
+
+/**
+ * Quantas mensagens do cliente ainda pesam como alerta em cada conversa.
+ * - `naoVistas`: mensagens posteriores à última visualização do usuário no CRM.
+ * - `aguardando`: o cliente falou depois da última resposta humana.
+ * A conversa vale no mínimo 1 enquanto estiver pendente, para o alerta nunca
+ * desaparecer sem que o atendente tenha visto e respondido.
+ */
+function contarPendentes(conversas, recebidas, respostas, leituras) {
+  const vistas = new Map();
+  for (const registro of leituras || []) {
+    const t = tempo(registro.vista_ate);
+    if (t > (vistas.get(registro.conversa_id) || 0)) vistas.set(registro.conversa_id, t);
+  }
+
+  const ultimaResposta = new Map();
+  const ultimaHumana = new Map();
+  for (const mensagem of respostas || []) {
+    const t = tempo(mensagem.data_envio);
+    if (t > (ultimaResposta.get(mensagem.conversa_id) || 0)) ultimaResposta.set(mensagem.conversa_id, t);
+    if (!mensagemHumanaEnviada(mensagem)) continue;
+    if (t > (ultimaHumana.get(mensagem.conversa_id) || 0)) ultimaHumana.set(mensagem.conversa_id, t);
+  }
+
+  const doCliente = new Map();
+  for (const mensagem of recebidas || []) {
+    if (mensagem.status === 'erro') continue;
+    const atual = doCliente.get(mensagem.conversa_id) || { ultima: 0, pendentes: 0, naoVistas: 0 };
+    const t = tempo(mensagem.data_envio);
+    if (t > atual.ultima) atual.ultima = t;
+    if (t > (ultimaResposta.get(mensagem.conversa_id) || 0)) atual.pendentes += 1;
+    if (t > (vistas.get(mensagem.conversa_id) || 0)) atual.naoVistas += 1;
+    doCliente.set(mensagem.conversa_id, atual);
+  }
+
+  const resultado = {};
+  for (const conversa of conversas) {
+    const dados = doCliente.get(conversa.id);
+    if (!dados) {
+      resultado[conversa.id] = 0;
+      continue;
+    }
+    const pendentes = dados.pendentes || 0;
+    const aguardandoHumano = conversa.status === 'ativa'
+      && dados.ultima > (ultimaHumana.get(conversa.id) || 0);
+    // Lote que o cliente mandou e ninguém respondeu: conta as mensagens.
+    if (pendentes > 0) {
+      resultado[conversa.id] = pendentes;
+    } else if (aguardandoHumano || (dados.naoVistas || 0) > 0) {
+      // Já respondida (pelo celular, por automação ou IA), mas ainda não aberta
+      // no CRM, ou aguardando resposta humana: mantém 1 alerta na conversa.
+      resultado[conversa.id] = 1;
+    } else {
+      resultado[conversa.id] = 0;
+    }
+  }
+  return resultado;
+}
+
+// Contador do badge "Bate - Papo" no menu e da bolinha das conversas.
+//
+// O alerta acompanha o que o ATENDENTE ainda precisa fazer no CRM — nunca o que
+// o aparelho ou o provedor marcaram como lido. Duas situações mantêm o alerta:
+//   1. mensagens do cliente que ESTE usuário ainda não visualizou no CRM
+//      (LeituraConversaWhatsapp), mesmo que tenham sido lidas no celular;
+//   2. conversa em que o cliente falou por último e ainda não recebeu resposta
+//      humana — mensagem automática, campanha, IA ou envio pelo celular não
+//      contam como resposta.
+// Uma resposta pelo celular, uma leitura no aparelho (chats.update) ou um
+// disparo automático não apagam mais o alerta: ele só sai quando o atendente
+// abre a conversa no CRM e responde.
 Deno.serve(async (req) => {
   try {
     const base44 = createClientFromRequest(req);
@@ -36,25 +105,14 @@ Deno.serve(async (req) => {
       const ids = conversas.map(c => c.id);
       if (!ids.length) return Response.json({ por_conversa: {} });
       const [recebidas, respostas, leituras] = await Promise.all([
-        db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $nin: ['lida', 'erro'] } }, '-data_envio', 3000),
+        db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }, '-data_envio', 3000),
         db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }, '-data_envio', 3000),
         db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
       ]);
-      const cortes = new Map();
-      for (const registro of [...respostas, ...leituras]) {
-        const tempo = Date.parse(registro.vista_ate || registro.data_envio);
-        if (tempo > (cortes.get(registro.conversa_id) || 0)) cortes.set(registro.conversa_id, tempo);
-      }
-      const por_conversa = Object.fromEntries(ids.map(id => [id, 0]));
-      for (const mensagem of recebidas) {
-        if (Date.parse(mensagem.data_envio) > (cortes.get(mensagem.conversa_id) || 0)) {
-          por_conversa[mensagem.conversa_id]++;
-        }
-      }
-      return Response.json({ por_conversa });
+      return Response.json({ por_conversa: contarPendentes(conversas, recebidas, respostas, leituras) });
     }
 
-    const filtroConversas = { empresa_id, status: 'ativa', ultimo_remetente: 'cliente' };
+    const filtroConversas = { empresa_id, status: 'ativa' };
     if (!acesso.irrestrito) {
       if (!acesso.conexoesPermitidas.length) return Response.json({ total: 0 });
       filtroConversas.connection_id = { $in: acesso.conexoesPermitidas };
@@ -77,41 +135,14 @@ Deno.serve(async (req) => {
     const ids = validas.map((c) => c.id);
     if (!ids.length) return Response.json({ total: 0 });
 
-    const tempo = (v) => (v ? new Date(v).getTime() : 0);
+    const [recebidas, respostas, leituras] = await Promise.all([
+      db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }, '-data_envio', 3000),
+      db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }, '-data_envio', 3000),
+      db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
+    ]);
 
-    // Mensagens do cliente ainda não visualizadas.
-    const naoLidas = await db.MensagemWhatsapp.filter(
-      {
-        empresa_id,
-        remetente: 'cliente',
-        conversa_id: { $in: ids },
-        status: { $ne: 'lida' },
-      },
-      '-data_envio',
-      3000
-    );
-
-    // Uma resposta enviada já cobre as mensagens anteriores: elas não voltam a
-    // pesar no contador mesmo que o recibo de leitura não tenha sido gravado.
-    const respostas = await db.MensagemWhatsapp.filter(
-      { empresa_id, remetente: 'vendedor', conversa_id: { $in: ids } },
-      '-data_envio',
-      3000
-    );
-    const ultimaResposta = new Map();
-    respostas.forEach((m) => {
-      if (m.mensagem_tecnica === true || m.status === 'erro') return;
-      const t = tempo(m.data_envio);
-      const atual = ultimaResposta.get(m.conversa_id) || 0;
-      if (t > atual) ultimaResposta.set(m.conversa_id, t);
-    });
-
-    const total = naoLidas.filter((m) => {
-      if (m.status === 'erro') return false;
-      const corte = ultimaResposta.get(m.conversa_id) || 0;
-      return tempo(m.data_envio) > corte;
-    }).length;
-
+    const porConversa = contarPendentes(validas, recebidas, respostas, leituras);
+    const total = Object.values(porConversa).reduce((soma, valor) => soma + valor, 0);
     return Response.json({ total });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 500 });

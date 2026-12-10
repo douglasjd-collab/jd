@@ -117,6 +117,18 @@ export default function ChatFlutuante({ empresaId, user, captureTargetRef, captu
     staleTime: 0,
   });
 
+  // Abrir a conversa aqui também conta como visualização no CRM: é o que apaga o
+  // alerta de mensagem não lida sem depender do envio de uma resposta.
+  const ultimaRecebidaId = mensagens.findLast?.(m => m.remetente === 'cliente')?.id;
+  useEffect(() => {
+    if (!conversaId || !ultimaRecebidaId || !open || minimized) return;
+    if (document.visibilityState !== 'visible') return;
+    base44.functions.invoke('marcarConversaVistaBatePapo', {
+      conversa_id: conversaId,
+      mensagem_id: ultimaRecebidaId,
+    }).catch(() => {});
+  }, [conversaId, ultimaRecebidaId, open, minimized]);
+
   // Realtime: novas mensagens
   useEffect(() => {
     if (!conversaId) return;

@@ -73,6 +73,17 @@ export default function ChatPopupModal({ open, onOpenChange, contato, empresaId,
     staleTime: 0,
   });
 
+  // Ler a conversa aqui também conta como visualização no CRM.
+  const ultimaRecebidaId = mensagens.findLast?.(m => m.remetente === 'cliente')?.id;
+  useEffect(() => {
+    if (!open || !conversaId || !ultimaRecebidaId) return;
+    if (document.visibilityState !== 'visible') return;
+    base44.functions.invoke('marcarConversaVistaBatePapo', {
+      conversa_id: conversaId,
+      mensagem_id: ultimaRecebidaId,
+    }).catch(() => {});
+  }, [open, conversaId, ultimaRecebidaId]);
+
   // Real-time
   useEffect(() => {
     if (!conversaId) return;

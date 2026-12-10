@@ -1168,13 +1168,9 @@ async function processMessageSentFromPhone(base44, data, connection, empresaId, 
       : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
   });
 
-  // Marcar todas as mensagens do cliente anteriores como lidas.
-  // Se o atendente respondeu pelo celular, ele obrigatoriamente leu as mensagens do cliente.
-  try {
-      await marcarRecebidasAteResposta(base44.asServiceRole.entities, empresaId, conversa.id, timestamp);
-  } catch (e) {
-    console.error(`⚠️ [Webhook D-API] Erro ao marcar mensagens do cliente como lidas:`, e.message);
-  }
+  // Resposta enviada pelo celular NÃO apaga o alerta de mensagem não visualizada
+  // no CRM: o atendente pode ter respondido sem abrir a conversa aqui. O alerta
+  // só sai quando ele visualiza a conversa no CRM e responde.
 
   return { handled: true, conversaId: conversa.id, messageId: externalMessageId, fromPhone: telefone, viaCelular: true };
 }
@@ -1298,64 +1294,16 @@ async function processContactUpdate(base44, body, connection) {
 /**
  * Processar chats.upsert / chats.update
  *
- * Quando o usuário ABRE um chat no celular (sem necessariamente responder), o WhatsApp Multi-Device
- * dispara chats.update com unreadCount=0. Sem tratar isso, o CRM nunca saberia que as mensagens
- * recebidas do cliente foram visualizadas no celular — o badge verde ficaria travado.
- * Aqui marcamos todas as mensagens INBOUND (remetente=cliente) da conversa como "lida".
+ * Leitura no aparelho (unreadCount=0) NÃO é leitura no CRM. Antes, este evento
+ * marcava as mensagens recebidas como "lida" e apagava o alerta de mensagem não
+ * visualizada sem o atendente ter aberto a conversa — inclusive quando o próprio
+ * envio de uma mensagem disparava o evento. O alerta agora só sai pela
+ * visualização no CRM e pela resposta do atendente.
  */
 async function processChatUpdate(base44, body, connection) {
-  if (!connection) return { handled: false, reason: 'connection not found' };
-
   const data = body.data || body.chat || body;
-  // data pode ser um único chat, um array de chats, ou { chats: [...] }
   const chats = Array.isArray(data) ? data : (Array.isArray(data?.chats) ? data.chats : [data]);
-
-  let totalMarcados = 0;
-
-  for (const chat of chats) {
-    const remoteJid = chat?.jid || chat?.id || chat?.remoteJid || chat?.chatId || '';
-    const unreadCount = (chat?.unreadCount ?? chat?.unread_count ?? chat?.count ?? null);
-
-    if (!remoteJid) {
-      console.log(`ℹ️ [Webhook D-API] chats.update sem jid:`, JSON.stringify(chat, null, 2));
-      continue;
-    }
-
-    if (String(remoteJid).includes('@g.us')) {
-      console.log(`ℹ️ [Webhook D-API] Ignorando chats.update de grupo:`, remoteJid);
-      continue;
-    }
-
-    const telefone = String(remoteJid).replace(/@.*/g, '').replace(/\D/g, '');
-    if (!telefone) continue;
-
-    // Só marca como lidas quando o unreadCount chegou a 0 (usuário abriu o chat no celular)
-    if (unreadCount !== 0 && unreadCount !== '0') {
-      console.log(`ℹ️ [Webhook D-API] chats.update ${telefone} unreadCount=${unreadCount} — ignorando`);
-      continue;
-    }
-
-    const conversas = await base44.asServiceRole.entities.ConversaWhatsapp.filter({
-      empresa_id: connection.empresa_id,
-      connection_id: connection.id,
-      cliente_telefone: telefone
-    }, '-created_date', 50);
-
-    if (!conversas || conversas.length === 0) {
-      console.log(`ℹ️ [Webhook D-API] Conversa não encontrada para ${telefone}`);
-      continue;
-    }
-
-    // Limitar ao instante do evento: uma leitura antiga não apaga mensagens novas.
-    const corte = parseTimestamp(chat.timestamp || data.timestamp || body.timestamp);
-    for (const conversa of conversas) {
-      totalMarcados += await marcarRecebidasAteResposta(
-        base44.asServiceRole.entities, connection.empresa_id, conversa.id, corte
-      );
-    }
-  }
-
-  return { handled: true, event: 'chat_update', marcadosComoLidos: totalMarcados };
+  return { handled: true, event: 'chat_update', chats: chats.filter(Boolean).length };
 }
 
 /**
