@@ -50,13 +50,17 @@ Deno.serve(async (req) => {
     // Contador autoritativo da conversa alvo (mesma regra da contagem em lote).
     let naoVisualizadas;
     try {
-      naoVisualizadas = await db.MensagemWhatsapp.count({
+      const filtro = {
         empresa_id: empresaId,
         conversa_id,
         remetente: 'cliente',
         status: { $ne: 'erro' },
         data_envio: { $gt: vistaAte },
-      });
+      };
+      const posteriores = await db.MensagemWhatsapp.filter(filtro, 'data_envio', 100, ['id']);
+      naoVisualizadas = posteriores.length < 100
+        ? posteriores.length
+        : await db.MensagemWhatsapp.count(filtro);
     } catch (_) {
       // Sem contagem confiável o cliente preserva o valor anterior.
       naoVisualizadas = undefined;

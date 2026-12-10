@@ -108,10 +108,13 @@ export function useLeituraVisivel({ conversaId, mensagens, scrollAreaRef, ativo,
   mensagensRef.current = mensagens;
   confirmarRef.current = aoConfirmar;
 
-  useEffect(() => () => {
-    montadoRef.current = false;
-    clearTimeout(timerRef.current);
-    clearTimeout(retryRef.current);
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+      clearTimeout(timerRef.current);
+      clearTimeout(retryRef.current);
+    };
   }, []);
 
   // Troca de conversa: zera tudo o que era da conversa anterior.
@@ -206,12 +209,15 @@ export function useLeituraVisivel({ conversaId, mensagens, scrollAreaRef, ativo,
 
     agendar();
     const viewport = scrollAreaRef?.current?.querySelector('[data-radix-scroll-area-viewport]');
+    const observador = typeof ResizeObserver === 'function' ? new ResizeObserver(agendar) : null;
+    if (viewport) observador?.observe(viewport);
     viewport?.addEventListener('scroll', agendar, { passive: true });
     window.addEventListener('resize', agendar);
     document.addEventListener('visibilitychange', agendar);
 
     return () => {
       clearTimeout(timerRef.current);
+      observador?.disconnect();
       viewport?.removeEventListener('scroll', agendar);
       window.removeEventListener('resize', agendar);
       document.removeEventListener('visibilitychange', agendar);

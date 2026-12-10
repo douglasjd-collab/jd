@@ -77,7 +77,8 @@ async function contarLote(db, { empresaId, conversas, usuarioId, exato = true })
       3000
     );
   } catch (_) {
-    leituras = [];
+    resultado.incompletos.push(...ids);
+    return resultado;
   }
   const vistas = new Map();
   for (const registro of leituras || []) {
