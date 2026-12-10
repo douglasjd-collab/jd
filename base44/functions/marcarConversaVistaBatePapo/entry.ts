@@ -1,3 +1,4 @@
+import { ciclosDasConversas } from '../../shared/atendimentoAlertaShared.ts';
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { carregarConversaAutorizada } from '../../shared/acessoWhatsappShared.ts';
 
@@ -50,17 +51,8 @@ Deno.serve(async (req) => {
     // Contador autoritativo da conversa alvo (mesma regra da contagem em lote).
     let naoVisualizadas;
     try {
-      const filtro = {
-        empresa_id: empresaId,
-        conversa_id,
-        remetente: 'cliente',
-        status: { $ne: 'erro' },
-        data_envio: { $gt: vistaAte },
-      };
-      const posteriores = await db.MensagemWhatsapp.filter(filtro, 'data_envio', 100, ['id']);
-      naoVisualizadas = posteriores.length < 100
-        ? posteriores.length
-        : await db.MensagemWhatsapp.count(filtro);
+      const ciclos = await ciclosDasConversas(db, empresaId, [conversa_id], new Map([[conversa_id, tempo(vistaAte)]]));
+      naoVisualizadas = ciclos.get(conversa_id).naoVistas;
     } catch (_) {
       // Sem contagem confiável o cliente preserva o valor anterior.
       naoVisualizadas = undefined;

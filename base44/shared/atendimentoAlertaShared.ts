@@ -43,7 +43,8 @@ export function normalizar(valor: any): string {
 
 export function mensagemHumanaEnviada(msg: any): boolean {
   if (!msg || msg.remetente !== 'vendedor') return false;
-  if (msg.mensagem_tecnica) return false;
+  if (msg.mensagem_tecnica || ['reaction', 'reacao'].includes(msg.tipo_conteudo)) return false;
+  if (String(msg.texto || '').trim().startsWith('{"__template"')) return false;
   if (!['enviada', 'entregue', 'lida'].includes(String(msg.status || ''))) return false;
   const nome = normalizar(msg.usuario_nome);
   if (!nome) return true; // enviada pelo celular conectado: é o atendente
@@ -79,10 +80,8 @@ export interface EstadoAtendimento {
  * Recebe as mensagens já ordenadas da mais nova para a mais antiga.
  */
 export function calcularEstadoAtendimento(mensagens: any[]): EstadoAtendimento {
-  const validas = (mensagens || []).filter(
-    (m) => m && m.data_envio && !m.mensagem_tecnica && Number.isFinite(new Date(m.data_envio).getTime())
-  );
-
+  const validas = mensagens.filter(m => m && m.data_envio && !m.mensagem_tecnica &&
+    !['reaction', 'reacao'].includes(m.tipo_conteudo) && m.status !== 'erro');
   let ultimaHumana = 0;
   for (const m of validas) {
     if (!mensagemHumanaEnviada(m)) continue;
@@ -107,6 +106,44 @@ export function calcularEstadoAtendimento(mensagens: any[]): EstadoAtendimento {
     ultima_mensagem_cliente_em: iso(ultimaCliente),
     ultima_resposta_humana_em: iso(ultimaHumana),
   };
+}
+
+// Históricos ordenados por envio. Depois da primeira resposta humana todos
+// os eventos anteriores estão resolvidos. A paginação também cobre conversas antigas.
+export async function ciclosDasConversas(db: any, empresaId: string, ids: string[], vistas = new Map()) {
+  const saida = new Map();
+  const campos = ['id','conversa_id','whatsapp_message_id','data_envio','remetente','status','tipo_conteudo','usuario_nome','mensagem_tecnica','texto'];
+  async function carregar(grupo: string[], inicio = 0, historicos = new Map()) {
+    let skip = inicio;
+    while (grupo.length) {
+      const rows = await db.MensagemWhatsapp.filter(
+        {empresa_id: empresaId, conversa_id: {$in: grupo}}, '-data_envio', 500, skip, campos);
+      for (const m of rows) {
+        let lista = historicos.get(m.conversa_id);
+        if (!lista) historicos.set(m.conversa_id, lista = new Map());
+        const chave = m.whatsapp_message_id || m.id;
+        const anterior = lista.get(chave);
+        if (!anterior || mensagemHumanaEnviada(m)) lista.set(chave, m);
+      }
+      const restantes = [];
+      for (const id of grupo) {
+        const mensagens = Array.from(historicos.get(id)?.values() || []) as any[];
+        const estado = calcularEstadoAtendimento(mensagens);
+        if (rows.length === 500 && !estado.ultima_resposta_humana_em) { restantes.push(id); continue; }
+        const limite = Math.max(vistas.get(id) || 0, Date.parse(estado.ultima_resposta_humana_em || '') || 0);
+        const naoVistas = mensagens.filter(m => m.remetente === 'cliente' && !m.mensagem_tecnica &&
+          !['reaction','reacao'].includes(m.tipo_conteudo) && m.status !== 'erro' && Date.parse(m.data_envio) > limite).length;
+        saida.set(id, {...estado, naoVistas});
+      }
+      if (!restantes.length) break;
+      if (restantes.length < grupo.length) {
+        grupo = restantes;
+        skip = 0;
+      } else skip += rows.length;
+    }
+  }
+  await carregar(ids);
+  return saida;
 }
 
 // ── Horário de atendimento ────────────────────────────────────────────────
@@ -207,7 +244,7 @@ export function avaliarHorario(config: ConfigHorario | null): AvaliacaoHorario {
 
 // ── Persistência do relógio ───────────────────────────────────────────────
 export function marcadorConversa(conversa: any): string {
-  return `${conversa?.data_ultima_mensagem || ''}|${conversa?.status || ''}`;
+  return `ciclo2|${conversa?.ultimo_remetente || ''}|${conversa?.data_ultima_mensagem || ''}|${conversa?.status || ''}`;
 }
 
 /**
@@ -228,12 +265,8 @@ export async function sincronizarAlertaAtendimento({
     return null;
   }
 
-  const mensagens = await db.MensagemWhatsapp.filter(
-    { conversa_id: conversa.id, empresa_id: conversa.empresa_id },
-    '-data_envio',
-    200
-  );
-  const estado = calcularEstadoAtendimento(Array.isArray(mensagens) ? mensagens : (mensagens?.items || []));
+  const ciclos = await ciclosDasConversas(db, conversa.empresa_id, [conversa.id]);
+  const estado = ciclos.get(conversa.id);
 
   const marcador = marcadorConversa(conversa);
   const dados: any = {

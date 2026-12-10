@@ -1615,12 +1615,12 @@ export default function BatePapo() {
   const conversasValidas = conversas.filter(c => conversaDisponivel(c) && !isGrupo(c));
   const aguardaResposta = c => {
     if (c.status !== 'ativa') return false;
-    if (c.ultimo_remetente === 'cliente') return true;
+
     if (c.ultimo_remetente === 'vendedor' && c.respostaConfirmadaEm &&
         c.respostaConfirmadaEm === c.data_ultima_mensagem) return false;
     const pendencia = pendentesPorConversa[c.id];
-    return pendencia?.data === c.data_ultima_mensagem &&
-      pendencia?.remetente === c.ultimo_remetente && pendencia?.quantidade > 0;
+    if (pendencia && pendencia.data === c.data_ultima_mensagem && pendencia.remetente === c.ultimo_remetente) return pendencia.quantidade > 0;
+    return c.ultimo_remetente === 'cliente';
   };
 
   // Conversas de grupos
