@@ -48,14 +48,14 @@ export function useContadoresConversa(conversaSelecionadaId) {
   }, [conversaSelecionadaId, avancarVersao]);
 
   // Resposta confirmada pelo provedor: a conversa não espera mais nada.
-  const registrarRespostaConfirmada = useCallback(({ conversaId } = {}) => {
+  const registrarRespostaConfirmada = useCallback(({ conversaId, dataResposta } = {}) => {
     if (!conversaId) return;
     avancarVersao(conversaId);
     setContadoresConversa(prev => ({
       naoVisualizadas: { ...(prev?.naoVisualizadas || {}), [conversaId]: 0 },
       pendentes: {
         ...(prev?.pendentes || {}),
-        [conversaId]: { quantidade: 0, data: null, remetente: null },
+        [conversaId]: { quantidade: 0, respostaConfirmadaEm: dataResposta },
       },
     }));
   }, [avancarVersao]);
