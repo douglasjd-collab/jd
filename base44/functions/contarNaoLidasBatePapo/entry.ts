@@ -7,6 +7,29 @@ const tempo = (valor) => {
   return Number.isFinite(t) ? t : 0;
 };
 
+const LIMITE_PAGINA = 3000;
+const MAX_PAGINAS = 3;
+
+/**
+ * Busca as mensagens de um filtro paginando por data_envio.
+ * Devolve `completo: false` quando a janela ainda ficou truncada — nesse caso
+ * ausência de mensagem NÃO significa conversa sem pendência.
+ */
+async function buscarMensagensCompletas(db, filtroBase) {
+  const porId = new Map();
+  let cursor = null;
+  for (let pagina = 0; pagina < MAX_PAGINAS; pagina += 1) {
+    const filtro = cursor ? { ...filtroBase, data_envio: { $lt: cursor } } : filtroBase;
+    const lote = await db.MensagemWhatsapp.filter(filtro, '-data_envio', LIMITE_PAGINA);
+    for (const mensagem of lote) porId.set(mensagem.id, mensagem);
+    if (lote.length < LIMITE_PAGINA) return { mensagens: [...porId.values()], completo: true };
+    const ultima = lote[lote.length - 1]?.data_envio;
+    if (!ultima || ultima === cursor) break;
+    cursor = ultima;
+  }
+  return { mensagens: [...porId.values()], completo: false };
+}
+
 /**
  * Quantas mensagens do cliente ainda pesam como alerta em cada conversa.
  * - `naoVistas`: mensagens posteriores à última visualização do usuário no CRM.
@@ -14,7 +37,9 @@ const tempo = (valor) => {
  * A conversa vale no mínimo 1 enquanto estiver pendente, para o alerta nunca
  * desaparecer sem que o atendente tenha visto e respondido.
  */
-function contarPendentes(conversas, recebidas, respostas, leituras) {
+function contarPendentes(conversas, recebidas, respostas, leituras, completude = {}) {
+  const recebidasCompletas = completude.recebidas !== false;
+  const respostasCompletas = completude.respostas !== false;
   const vistas = new Map();
   for (const registro of leituras || []) {
     const t = tempo(registro.vista_ate);
@@ -42,13 +67,22 @@ function contarPendentes(conversas, recebidas, respostas, leituras) {
   }
 
   const resultado = {};
+  const incompletos = [];
   for (const conversa of conversas) {
     const dados = doCliente.get(conversa.id);
     if (!dados) {
-      resultado[conversa.id] = 0;
+      // Sem mensagem do cliente no recorte consultado. Só é zero de verdade se a
+      // consulta foi completa: janela truncada não pode apagar o alerta existente.
+      if (recebidasCompletas) resultado[conversa.id] = 0;
+      else incompletos.push(conversa.id);
       continue;
     }
     const pendentes = dados.pendentes || 0;
+    // Sem as respostas completas não é possível afirmar que a pendência continua.
+    if (pendentes > 0 && !respostasCompletas) {
+      incompletos.push(conversa.id);
+      continue;
+    }
     const aguardandoHumano = conversa.status === 'ativa'
       && dados.ultima > (ultimaHumana.get(conversa.id) || 0);
     // Lote que o cliente mandou e ninguém respondeu: conta as mensagens.
@@ -62,7 +96,7 @@ function contarPendentes(conversas, recebidas, respostas, leituras) {
       resultado[conversa.id] = 0;
     }
   }
-  return resultado;
+  return { por_conversa: resultado, incompletos };
 }
 
 // Contador do badge "Bate - Papo" no menu e da bolinha das conversas.
@@ -99,17 +133,30 @@ Deno.serve(async (req) => {
 
     if (Array.isArray(conversa_ids)) {
       const solicitadas = [...new Set(conversa_ids.filter(id => typeof id === 'string'))].slice(0, 500);
-      if (!solicitadas.length) return Response.json({ por_conversa: {} });
-      const candidatas = await db.ConversaWhatsapp.filter({ empresa_id, id: { $in: solicitadas } }, '-data_ultima_mensagem', solicitadas.length);
-      const conversas = candidatas.filter(c => podeAcessarConversa(acesso, c));
-      const ids = conversas.map(c => c.id);
-      if (!ids.length) return Response.json({ por_conversa: {} });
-      const [recebidas, respostas, leituras] = await Promise.all([
-        db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }, '-data_envio', 3000),
-        db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }, '-data_envio', 3000),
-        db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
-      ]);
-      return Response.json({ por_conversa: contarPendentes(conversas, recebidas, respostas, leituras) });
+      if (!solicitadas.length) return Response.json({ por_conversa: {}, incompletos: [] });
+      const por_conversa = {};
+      const incompletos = [];
+      // Lotes de 200 conversas: um lote de 500 truncava a janela de mensagens e
+      // as conversas fora do recorte eram contadas como "zero".
+      for (let i = 0; i < solicitadas.length; i += 200) {
+        const loteIds = solicitadas.slice(i, i + 200);
+        const candidatas = await db.ConversaWhatsapp.filter({ empresa_id, id: { $in: loteIds } }, '-data_ultima_mensagem', loteIds.length);
+        const conversas = candidatas.filter(c => podeAcessarConversa(acesso, c));
+        const ids = conversas.map(c => c.id);
+        if (!ids.length) continue;
+        const [recebidas, respostas, leituras] = await Promise.all([
+          buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }),
+          buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }),
+          db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
+        ]);
+        const parcial = contarPendentes(conversas, recebidas.mensagens, respostas.mensagens, leituras, {
+          recebidas: recebidas.completo,
+          respostas: respostas.completo,
+        });
+        Object.assign(por_conversa, parcial.por_conversa);
+        incompletos.push(...parcial.incompletos);
+      }
+      return Response.json({ por_conversa, incompletos });
     }
 
     const filtroConversas = { empresa_id, status: 'ativa' };
@@ -136,12 +183,15 @@ Deno.serve(async (req) => {
     if (!ids.length) return Response.json({ total: 0 });
 
     const [recebidas, respostas, leituras] = await Promise.all([
-      db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }, '-data_envio', 3000),
-      db.MensagemWhatsapp.filter({ empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }, '-data_envio', 3000),
+      buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'cliente', status: { $ne: 'erro' } }),
+      buscarMensagensCompletas(db, { empresa_id, conversa_id: { $in: ids }, remetente: 'vendedor', status: { $nin: ['erro', 'pendente'] }, mensagem_tecnica: { $ne: true } }),
       db.LeituraConversaWhatsapp.filter({ empresa_id, usuario_id: user.id, conversa_id: { $in: ids } }, '-vista_ate', 1000),
     ]);
 
-    const porConversa = contarPendentes(validas, recebidas, respostas, leituras);
+    const { por_conversa: porConversa } = contarPendentes(validas, recebidas.mensagens, respostas.mensagens, leituras, {
+      recebidas: recebidas.completo,
+      respostas: respostas.completo,
+    });
     const total = Object.values(porConversa).reduce((soma, valor) => soma + valor, 0);
     return Response.json({ total });
   } catch (error) {

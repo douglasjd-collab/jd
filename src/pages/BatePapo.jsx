@@ -95,6 +95,7 @@ import { criarLocalizarMensagem } from '@/components/chat/localizarMensagemNoHis
 import EstrelaPrioridadeButton from '@/components/chat/EstrelaPrioridadeButton';
 import BatePapoAbas from '@/components/chat/BatePapoAbas';
 import useClientesNoFunil from '@/hooks/useClientesNoFunil'; import useSwipeBack from '@/components/chat/useSwipeBack'; import '@/styles/batePapoCustom.css';
+import { useContadoresNaoLidas } from '@/components/chat/useContadoresNaoLidas';
 
 
 function classNames(...classes) {
@@ -849,27 +850,12 @@ export default function BatePapo() {
   }, [limiteMensagens]);
 
   const conversaIdsKey = useMemo(() => conversas.filter(c => c.id).map(c => [c.id, c.data_ultima_mensagem, c.ultimo_remetente].join(':')).sort().join('|'), [conversas]);
-  useEffect(() => {
-    if (!empresaId || !conversas.length) return;
-    let cancelado = false;
-    const ids = conversas.map(c => c.id).filter(Boolean);
-    const timer = setTimeout(async () => {
-      try {
-        const contadores = {};
-        for (let i = 0; i < ids.length && !cancelado; i += 500) {
-          const { data } = await base44.functions.invoke('contarNaoLidasBatePapo', {
-            empresa_id: empresaId,
-            conversa_ids: ids.slice(i, i + 500),
-          });
-          Object.assign(contadores, data?.por_conversa);
-        }
-        if (!cancelado) setNaoLidasPorConversa(contadores);
-      } catch {
-        // Preserva a última contagem até o próximo evento ou retorno à aba.
-      }
-    }, 350);
-    return () => { cancelado = true; clearTimeout(timer); };
-  }, [empresaId, user?.id, conversaIdsKey, revisaoLeitura, crmEmFoco]);
+  // Cada rodada atualiza apenas as conversas retornadas pela API: resposta
+  // incompleta ou lote com falha preserva o alerta em vez de zerá-lo.
+  useContadoresNaoLidas({
+    empresaId, user, conversas, conversaIdsKey, revisaoLeitura, crmEmFoco,
+    aoAtualizar: setNaoLidasPorConversa,
+  });
 
   // Navegação interna do alerta: usa a conversa em cache e preserva a página.
   // O id exato é mantido, inclusive para o mesmo contato em conexões diferentes.
@@ -1285,6 +1271,11 @@ export default function BatePapo() {
       // O encerramento tem sua própria confirmação e não precisa consultar ACKs
       // ou recarregar mensagens de um chat que já foi fechado.
       if (variables.finalizarAposEnvio) return;
+      // Só a conversa alvo muda: responsável do envio e validade de 30 minutos.
+      if (data?.conversa) {
+        queryClient.setQueriesData({ queryKey: ['conversas-whatsapp', empresaId] }, (old) => Array.isArray(old)
+          ? old.map(c => c.id === conversaSelecionadaId ? { ...c, ...data.conversa } : c) : old);
+      }
       reconciliarLeitura();
       refetchConversasComDebounce();
 
@@ -1431,20 +1422,9 @@ export default function BatePapo() {
   // Ao assumir, o vendedor mantém a conversa até finalizar.
   // Se não finalizar em 24 horas, a automação devolve para "Esperando".
 
-  const TEMPO_ATENDIMENTO_MS = 30 * 60 * 1000;
-
-  // Ao assumir/enviar, preserva o prazo original; mensagens posteriores não reiniciam as 24h.
-  const marcarResponsabilidade = async (conversaId) => {
-    const expira = new Date(Date.now() + TEMPO_ATENDIMENTO_MS).toISOString();
-    try {
-      await base44.entities.ConversaWhatsapp.update(conversaId, {
-        responsavel_id: user?.colaborador_id || user?.id || 'atendente',
-        responsavel_expira_em: expira,
-        ultimo_remetente: 'vendedor',
-      });
-      queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', empresaId] });
-    } catch (_) {}
-  };
+  // A responsabilidade é gravada pelo backend de envio (enviarMensagemWhatsapp),
+  // somente na conversa alvo e somente depois do envio confirmado — aqui não existe
+  // mais nenhuma escrita otimista que pudesse marcar como respondida uma falha.
 
   // ── Encaminhar mensagens: helpers e handlers ────────────────────────────
   // Texto "legível" da mensagem — descarta legendas/padrões gerados pelo webhook

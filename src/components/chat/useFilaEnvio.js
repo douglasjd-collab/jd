@@ -415,14 +415,23 @@ async function rodarPipeline(tempId, queryClient, pipelineRefs) {
       ...(resp.data.arquivo_url ? { arquivo_url: resp.data.arquivo_url } : {}),
     });
 
-    // Atualiza a "última mensagem" da conversa no cache (mesmo efeito do
-    // enviarMensagemMutation.onSuccess — não recarrega a lista inteira).
-    const chatKey = ['conversas-whatsapp', envio0.empresaId];
-    queryClient.setQueryData(chatKey, (old = []) => {
+    // Atualiza SOMENTE a conversa alvo no cache. O resumo devolvido pelo backend
+    // já traz responsável e validade de 30 minutos: é o que tira a conversa de
+    // "Esperando" e a coloca em atendimento sem recarregar a lista inteira.
+    // setQueriesData casa pela chave prefixada (a lista tem usuário/limite na chave).
+    const resumoConversa = resp.data.conversa && typeof resp.data.conversa === 'object'
+      ? resp.data.conversa : null;
+    const msgExibicao = envio0.texto || (envio0.arquivo?.nome || '');
+    queryClient.setQueriesData({ queryKey: ['conversas-whatsapp', envio0.empresaId] }, (old) => {
       if (!Array.isArray(old)) return old;
-      const msgExibicao = envio0.texto || (envio0.arquivo?.nome || '');
       return old.map((c) => c.id === envio0.conversaId
-        ? { ...c, ultimo_remetente: 'vendedor', ultima_mensagem: msgExibicao, data_ultima_mensagem: new Date().toISOString() }
+        ? {
+            ...c,
+            ...(resumoConversa || {}),
+            ultimo_remetente: 'vendedor',
+            ultima_mensagem: msgExibicao,
+            data_ultima_mensagem: resumoConversa?.data_ultima_mensagem || new Date().toISOString(),
+          }
         : c);
     });
   } catch (err) {

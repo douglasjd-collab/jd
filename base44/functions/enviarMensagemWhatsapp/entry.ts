@@ -146,6 +146,29 @@ Deno.serve(async (req) => {
       console.log('🔓 Conversa finalizada será reaberta pelo envio do CRM:', conversa_id);
     }
 
+    // Resumo da conversa devolvido no envio CONFIRMADO. Somente a conversa alvo
+    // passa a "Em atendimento", com o responsável do envio e 30 minutos de
+    // validade. Envio com falha ou pendente nunca chega neste ponto.
+    const resumoConversaEnvio = (nome, colaboradorId) => ({
+      ...camposReaberturaConversa,
+      ...camposResponsavel(nome, colaboradorId),
+      ultimo_remetente: 'vendedor',
+      data_ultima_mensagem: new Date().toISOString(),
+    });
+
+    // Responder pelo CRM implica ter visto a conversa: registra a leitura do
+    // atendente na conversa alvo para o alerta de não respondida sair.
+    const marcarVistaDoAtendente = async (empresaIdVista, referencia) => {
+      if (!user?.id || !empresaIdVista || !conversa_id || !referencia) return;
+      const chave = { empresa_id: empresaIdVista, usuario_id: user.id, conversa_id };
+      const registros = await base44.asServiceRole.entities.LeituraConversaWhatsapp.filter(chave, '-vista_ate', 1);
+      if (!registros.length) {
+        await base44.asServiceRole.entities.LeituraConversaWhatsapp.create({ ...chave, vista_ate: referencia });
+      } else if ((registros[0].vista_ate || '') < referencia) {
+        await base44.asServiceRole.entities.LeituraConversaWhatsapp.update(registros[0].id, { vista_ate: referencia });
+      }
+    };
+
     // A empresa (credenciais Meta/Evolution) e a conexão D-API da conversa são
     // consultas independentes: a leitura da empresa roda em paralelo com a busca
     // da conexão logo abaixo, para o envio começar ~1 ida ao banco mais cedo.
@@ -365,7 +388,14 @@ Deno.serve(async (req) => {
       });
 
       console.log('✅ Mensagem Instagram enviada e salva:', novaMensagem.id);
-      return Response.json({ success: true, message_id: novaMensagem.id, whatsapp_id: msgId });
+      await marcarVistaDoAtendente(novaMensagem.empresa_id, novaMensagem.data_envio)
+        .catch(e => console.error('⚠️ Erro ao registrar leitura do atendente:', e.message));
+      return Response.json({
+        success: true,
+        message_id: novaMensagem.id,
+        whatsapp_id: msgId,
+        conversa: resumoConversaEnvio(nomeAtendenteIg, colaboradorIg?.id),
+      });
     }
     // ── FIM INSTAGRAM ──────────────────────────────────────────────────────
 
@@ -852,15 +882,11 @@ Deno.serve(async (req) => {
 
         confirmacaoDapi.message_id = novaMensagem.id;
 
-        // O atendente está esperando a confirmação do envio (o "Enviando..." da bolha só
-        // sai quando esta resposta chega). Os passos acessórios — marcar as mensagens do
-        // cliente como lidas, atualizar o resumo da lista de conversas e gravar o log de
-        // auditoria — não podem segurar essa resposta: a mensagem já saiu para o cliente
-        // (a bolha ficava em "Enviando..." depois de o cliente já ter recebido). Rode-os
-        // depois de responder, com a garantia de que o Worker continua até terminarem.
-        waitUntil(Promise.all([
-          marcarRecebidasAteResposta(base44.asServiceRole.entities, empresaId, conversa_id, novaMensagem.data_envio)
-            .catch(e => console.error('⚠️ Erro ao confirmar leitura após resposta D-API:', e.message)),
+        // A conversa ALVO e a leitura do atendente precisam estar gravadas ANTES da
+        // resposta: a lista e o contador são recarregados logo depois dela e não podem
+        // ver o estado anterior (era isso que mantinha a conversa em "Esperando").
+        // São duas escritas na própria conversa, nada de varredura.
+        await Promise.all([
           base44.asServiceRole.entities.ConversaWhatsapp.update(conversa_id, {
             ...camposReaberturaConversa,
             ...camposResponsavel(nomeAtendente, colaborador?.id),
@@ -869,6 +895,15 @@ Deno.serve(async (req) => {
             ia_atendendo: false, ia_aguardando_humano: false,
           ultimo_remetente: 'vendedor',
           }).catch((e) => console.error('⚠️ Erro ao atualizar resumo da conversa:', e.message)),
+          marcarVistaDoAtendente(empresaId, novaMensagem.data_envio)
+            .catch(e => console.error('⚠️ Erro ao registrar leitura do atendente:', e.message)),
+        ]);
+
+        // Passos acessórios (marcar as recebidas como lidas e o log de auditoria) não
+        // seguram a resposta: a bolha "Enviando..." só sai quando ela chega.
+        waitUntil(Promise.all([
+          marcarRecebidasAteResposta(base44.asServiceRole.entities, empresaId, conversa_id, novaMensagem.data_envio)
+            .catch(e => console.error('⚠️ Erro ao confirmar leitura após resposta D-API:', e.message)),
           logPromise,
         ]));
 
@@ -886,7 +921,8 @@ Deno.serve(async (req) => {
           whatsapp_id: messageIdDapi,
           provider: 'dapi',
           // Devolvido para a bolha já nascer com o player do áudio carregado.
-          arquivo_url: novaMensagem.arquivo_url || null
+          arquivo_url: novaMensagem.arquivo_url || null,
+          conversa: resumoConversaEnvio(nomeAtendente, colaborador?.id),
         });
         
       } catch (serviceError) {
@@ -1318,12 +1354,9 @@ Deno.serve(async (req) => {
 
       // Atualizar última mensagem da conversa mantendo o tipo_conexao correto
       // CRÍTICO: não alterar tipo_conexao aqui — ele só deve mudar via ação manual do usuário
-      // A confirmação ao atendente não espera os passos acessórios (leitura das
-      // mensagens do cliente + resumo da lista): a mensagem já saiu e eles seguem
-      // depois da resposta, com o Worker mantido vivo até terminarem.
-      waitUntil(Promise.all([
-        marcarRecebidasAteResposta(base44.asServiceRole.entities, novaMensagem.empresa_id, conversa_id, novaMensagem.data_envio)
-          .catch(e => console.error('⚠️ Erro ao confirmar leitura após resposta:', e.message)),
+      // A conversa ALVO e a leitura do atendente são gravadas ANTES da resposta: a
+      // lista e o contador recarregam logo depois dela e não podem ver o estado anterior.
+      await Promise.all([
         base44.asServiceRole.entities.ConversaWhatsapp.update(conversa_id, {
           ...camposReaberturaConversa,
           ...camposResponsavel(nomeAtendente, colaboradorId),
@@ -1332,7 +1365,13 @@ Deno.serve(async (req) => {
           ia_atendendo: false, ia_aguardando_humano: false,
           ultimo_remetente: 'vendedor',
         }).catch(e => console.error('⚠️ Erro ao atualizar resumo da conversa:', e.message)),
-      ]));
+        marcarVistaDoAtendente(novaMensagem.empresa_id, novaMensagem.data_envio)
+          .catch(e => console.error('⚠️ Erro ao registrar leitura do atendente:', e.message)),
+      ]);
+
+      // Passo acessório (marcar as recebidas como lidas) segue depois da resposta.
+      waitUntil(marcarRecebidasAteResposta(base44.asServiceRole.entities, novaMensagem.empresa_id, conversa_id, novaMensagem.data_envio)
+        .catch(e => console.error('⚠️ Erro ao confirmar leitura após resposta:', e.message)));
 
       console.log('✅ Mensagem salva:', novaMensagem.id);
 
@@ -1343,7 +1382,8 @@ Deno.serve(async (req) => {
       return Response.json({ 
         success: true,
         message_id: novaMensagem.id,
-        whatsapp_id: result.key?.id || result.messageId || result.id
+        whatsapp_id: result.key?.id || result.messageId || result.id,
+        conversa: resumoConversaEnvio(nomeAtendente, colaboradorId),
       });
     } catch (dbError) {
       // Se salvou no banco, retornar sucesso mesmo com erro
