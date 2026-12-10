@@ -430,14 +430,15 @@ export default async function (req: Request): Promise<Response> {
 
     // Só recalcula quem ainda não tem registro ou recebeu mensagem nova.
     // Quem já tem pendência gravada vem primeiro: o alerta vivo não espera fila.
+    const solicitadas = new Set(Array.isArray(body.revalidar) ? body.revalidar.slice(0, MAX_RECALCULOS_POR_CHAMADA) : []);
     const precisaRecalcular = (c: any) => {
       const registro = mapa.get(c.id);
-      return !registro || registro.marcador !== marcadorConversa(c);
+      return solicitadas.has(c.id) || !registro || registro.marcador !== marcadorConversa(c);
     };
     const desatualizadas = autorizadas
       .filter(precisaRecalcular)
       .sort(
-        (a, b) =>
+        (a, b) => Number(solicitadas.has(b.id)) - Number(solicitadas.has(a.id)) ||
           Number(!!mapa.get(b.id)?.aguardando_desde || !!mapa.get(b.id)?.atendimento_iniciado_em) -
           Number(!!mapa.get(a.id)?.aguardando_desde || !!mapa.get(a.id)?.atendimento_iniciado_em)
       )

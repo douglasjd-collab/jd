@@ -399,6 +399,9 @@ async function rodarPipeline(tempId, queryClient, pipelineRefs, aoConfirmarEnvio
       return;
     }
 
+    window.dispatchEvent(new CustomEvent('atendimento:resposta-confirmada', {
+      detail: { empresaId: envio0.empresaId, conversaId: envio0.conversaId }
+    }));
     const realId = resp.data.message_id || null;
     const whatsappId = resp.data.whatsapp_id || null;
 

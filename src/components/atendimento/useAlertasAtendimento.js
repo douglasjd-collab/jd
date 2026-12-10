@@ -10,6 +10,7 @@ const INTERVALO_MS = 60 * 1000;
 export default function useAlertasAtendimento({ empresaId, ativo }) {
   const [dados, setDados] = useState(null);
   const [atualizando, setAtualizando] = useState(false);
+  const prioridades = useRef(new Set());
   const emAndamento = useRef(false);
   const [nomesAtuais, setNomesAtuais] = useState({});
 
@@ -26,8 +27,10 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
   const buscar = useCallback(async () => {
     if (!empresaId || emAndamento.current) return;
     emAndamento.current = true;
+    const revalidar = [...prioridades.current];
+    prioridades.current.clear();
     try {
-      const { data } = await base44.functions.invoke('alertasAtendimento', { empresa_id: empresaId });
+      const { data } = await base44.functions.invoke('alertasAtendimento', { empresa_id: empresaId, revalidar });
       if (data && !data.error) setDados(data);
     } catch (erro) {
       console.error('Falha ao carregar alertas de atendimento:', erro?.message);
@@ -42,6 +45,24 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
     setAtualizando(true);
     buscar();
 
+    let timer;
+    const agendar = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (emAndamento.current) agendar();
+        else buscar();
+      }, 350);
+    };
+    const mudou = (id) => {
+      if (id) { prioridades.current.add(id); agendar(); }
+    };
+    const unsubscribe = base44.entities.MensagemWhatsapp.subscribe(event => {
+      const m = event.data;
+      if (m?.empresa_id !== empresaId || !m.conversa_id) return;
+      if (event.type === 'create' || (event.type === 'update' && m.status === 'enviada')) mudou(m.conversa_id);
+    });
+    const aoEnviar = e => { if (e.detail?.empresaId === empresaId) mudou(e.detail.conversaId); };
+    window.addEventListener('atendimento:resposta-confirmada', aoEnviar);
     const intervalo = window.setInterval(() => {
       if (document.visibilityState === 'visible') buscar();
     }, INTERVALO_MS);
@@ -51,6 +72,10 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
     document.addEventListener('visibilitychange', aoVoltar);
 
     return () => {
+      unsubscribe();
+      clearTimeout(timer);
+      prioridades.current.clear();
+      window.removeEventListener('atendimento:resposta-confirmada', aoEnviar);
       window.clearInterval(intervalo);
       document.removeEventListener('visibilitychange', aoVoltar);
     };
