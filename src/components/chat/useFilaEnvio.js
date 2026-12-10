@@ -445,7 +445,7 @@ async function rodarPipeline(tempId, queryClient, pipelineRefs, aoConfirmarEnvio
     });
 
     // Envio confirmado: a conversa saiu de "aguardando resposta" de verdade.
-    aoConfirmarEnvioRef?.current?.({ conversaId: envio0.conversaId, texto: msgExibicao });
+    aoConfirmarEnvioRef?.current?.({ conversaId: envio0.conversaId, dataResposta });
   } catch (err) {
     if (err?.message === 'Envio cancelado' || ctrl.signal.aborted) {
       fila.cancelar(tempId); // garante estado
