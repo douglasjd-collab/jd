@@ -27,8 +27,23 @@ export const montarTextoProposta = (result) => {
     `Crédito total: ${moneyBR(result?.valor_credito)}`,
     `Entrada total: ${moneyBR(result?.entrada)}`,
     `Administradora: ${result?.administradora || "Não informada"}`,
+    `Saldo devedor total: ${moneyBR(result?.saldo_devedor)}`,
     "",
   ];
+
+  if (cartas.length > 1) {
+    linhas.push("📊 *Evolução da parcela mensal*");
+    const prazos = [...new Set(cartas.map((c) => Number(c.parcelas || 0)).filter(Boolean))].sort((a, b) => a - b);
+    let inicio = 1;
+    prazos.forEach((fim) => {
+      const ativas = cartas.filter((c) => Number(c.parcelas || 0) >= fim);
+      const total = ativas.reduce((soma, c) => soma + Number(c.valor_parcela || 0), 0);
+      const periodo = inicio === fim ? `${inicio}ª parcela` : `Da ${inicio}ª à ${fim}ª parcela`;
+      linhas.push(`${periodo}: ${moneyBR(total)} por mês`);
+      inicio = fim + 1;
+    });
+    linhas.push("");
+  }
 
   cartas.forEach((c, index) => {
     linhas.push(
@@ -44,20 +59,6 @@ export const montarTextoProposta = (result) => {
     if (Number(c.seguro) > 0) linhas.push(`Seguro de vida: ${moneyBR(c.seguro)}`);
     linhas.push("");
   });
-
-  if (cartas.length > 1) {
-    linhas.push("📊 *Evolução da parcela mensal*");
-    const prazos = [...new Set(cartas.map((c) => Number(c.parcelas || 0)).filter(Boolean))].sort((a, b) => a - b);
-    let inicio = 1;
-    prazos.forEach((fim) => {
-      const ativas = cartas.filter((c) => Number(c.parcelas || 0) >= fim);
-      const total = ativas.reduce((soma, c) => soma + Number(c.valor_parcela || 0), 0);
-      const periodo = inicio === fim ? `${inicio}ª parcela` : `Da ${inicio}ª à ${fim}ª parcela`;
-      linhas.push(`${periodo}: ${moneyBR(total)} por mês`);
-      inicio = fim + 1;
-    });
-    linhas.push("");
-  }
 
   linhas.push("Consulte disponibilidade e condições atualizadas.");
   return linhas.join("\n");
