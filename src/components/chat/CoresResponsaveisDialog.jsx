@@ -7,29 +7,32 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { COR_PADRAO_RESPONSAVEL, estiloCorResponsavel } from '@/components/chat/coresResponsaveis';
 
-export default function CoresResponsaveisDialog({ empresaId, queryKey, responsaveis, onClose }) {
+export default function CoresResponsaveisDialog({ empresaId, queryKey, responsaveis, canais, onClose }) {
   const [selecionado, setSelecionado] = useState('');
   const [rascunho, setRascunho] = useState(null);
   const queryClient = useQueryClient();
-  const responsavel = responsaveis.find(pessoa => pessoa.id === selecionado);
+  const [tipo, id] = selecionado.split(':');
+  const responsavel = (tipo === 'canal' ? canais : responsaveis).find(pessoa => pessoa.id === id);
   const corSalva = responsavel?.cor || '';
   const cor = rascunho ?? corSalva;
 
   const salvar = useMutation({
-    mutationFn: async ({ id, valor }) => {
+    mutationFn: async ({ id, tipo, valor }) => {
       const { data } = await base44.functions.invoke('permissoesWhatsapp', {
         modo: 'salvar_cor_responsavel',
         empresa_id: empresaId,
-        colaborador_id: id,
+        responsavel_id: id,
+        tipo,
         cor: valor,
       });
       if (!data?.success) throw new Error(data?.error || 'Não foi possível salvar a cor.');
       return data.cor;
     },
-    onSuccess: (valor, { id }) => {
+    onSuccess: (valor, { id, tipo }) => {
+      const grupo = tipo === 'canal' ? 'canais' : 'responsaveis';
       queryClient.setQueryData(queryKey, atual => atual && ({
         ...atual,
-        responsaveis: atual.responsaveis.map(pessoa => pessoa.id === id ? { ...pessoa, cor: valor } : pessoa),
+        [grupo]: atual[grupo].map(pessoa => pessoa.id === id ? { ...pessoa, cor: valor } : pessoa),
       }));
       queryClient.invalidateQueries({ queryKey });
       setRascunho(null);
@@ -55,9 +58,20 @@ export default function CoresResponsaveisDialog({ empresaId, queryKey, responsav
             onChange={evento => { setSelecionado(evento.target.value); setRascunho(null); }}
           >
             <option value="">Selecione um responsável</option>
-            {responsaveis.map(pessoa => (
-              <option key={pessoa.id} value={pessoa.id}>{pessoa.nome}{pessoa.ativo ? '' : ' (inativo)'}</option>
-            ))}
+            <optgroup label="Equipe">
+              {responsaveis.map(pessoa => (
+                <option key={pessoa.id} value={`colaborador:${pessoa.id}`}>{pessoa.nome}{pessoa.ativo ? '' : ' (inativo)'}</option>
+              ))}
+            </optgroup>
+            {!!canais.length && (
+              <optgroup label="Respostas pelo celular">
+                {canais.map(canal => (
+                  <option key={canal.id} value={`canal:${canal.id}`}>
+                    {[canal.nome, canal.canal !== canal.nome ? canal.canal : '', canal.ativo ? '' : 'Inativo'].filter(Boolean).join(' · ')}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
         {responsavel && (
@@ -85,7 +99,7 @@ export default function CoresResponsaveisDialog({ empresaId, queryKey, responsav
           <Button
             type="button"
             disabled={!responsavel || cor === corSalva || salvar.isPending}
-            onClick={() => salvar.mutate({ id: responsavel.id, valor: cor })}
+            onClick={() => salvar.mutate({ id: responsavel.id, tipo, valor: cor })}
           >
             {salvar.isPending ? 'Salvando…' : 'Salvar cor'}
           </Button>

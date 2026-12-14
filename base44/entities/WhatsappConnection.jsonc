@@ -50,6 +50,11 @@
       "type": "string",
       "description": "Nome do perfil"
     },
+    "cor_responsavel_whatsapp": {
+      "type": "string",
+      "pattern": "^(#[0-9a-fA-F]{6})?$",
+      "description": "Cor da etiqueta de respostas enviadas pelo WhatsApp deste canal"
+    },
     "profile_picture": {
       "type": "string",
       "description": "URL da foto do perfil"

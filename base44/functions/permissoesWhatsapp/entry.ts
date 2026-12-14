@@ -40,18 +40,20 @@ export default async function (req: Request): Promise<Response> {
       const podeGerenciar = global || ehAdministracao(user);
       if (modo === 'salvar_cor_responsavel') {
         if (!podeGerenciar) return Response.json({ error: 'Sem permissão para alterar cores' }, { status: 403 });
-        const { colaborador_id, cor } = body;
-        if (typeof colaborador_id !== 'string' || !colaborador_id ||
+        const { responsavel_id, tipo, cor } = body;
+        if (typeof responsavel_id !== 'string' || !responsavel_id ||
+            !['colaborador', 'canal'].includes(tipo) ||
             typeof cor !== 'string' || (cor !== '' && !/^#[0-9a-f]{6}$/i.test(cor))) {
           return Response.json({ error: 'Responsável ou cor inválida' }, { status: 400 });
         }
 
-        const colaborador = await db.Colaborador.get(colaborador_id).catch((e: any) => (e.status === 404 ? null : Promise.reject(e)));
-        if (!colaborador || colaborador.empresa_id !== empresaId) {
+        const entidade = tipo === 'canal' ? db.WhatsappConnection : db.Colaborador;
+        const registro = await entidade.get(responsavel_id).catch((e: any) => (e.status === 404 ? null : Promise.reject(e)));
+        if (!registro || registro.empresa_id !== empresaId) {
           return Response.json({ error: 'Responsável não encontrado nesta empresa' }, { status: 404 });
         }
         const corNormalizada = cor.toLowerCase();
-        const atualizado = await db.Colaborador.update(colaborador.id, { cor_responsavel_whatsapp: corNormalizada });
+        const atualizado = await entidade.update(registro.id, { cor_responsavel_whatsapp: corNormalizada });
         return Response.json({ success: true, cor: atualizado?.cor_responsavel_whatsapp ?? corNormalizada });
       }
 
@@ -78,7 +80,22 @@ export default async function (req: Request): Promise<Response> {
         if (lote.length < limite) break;
       }
       responsaveis.sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
-      return Response.json({ responsaveis, pode_gerenciar_cores: podeGerenciar });
+      const conexoes = await db.WhatsappConnection.filter(
+        { empresa_id: empresaId, provider_type: 'dapi' }, 'nome', 200, 0,
+        ['id', 'nome', 'profile_name', 'is_active', 'cor_responsavel_whatsapp']
+      );
+      const acesso = !podeGerenciar && conexoes.length ? await carregarAcessoWhatsapp({ db, user, empresaId }) : null;
+      const canais = conexoes.filter((c: any) =>
+        (c.is_active || c.cor_responsavel_whatsapp) &&
+        (podeGerenciar || (!acesso?.erroLeitura && (acesso?.irrestrito || acesso?.conexoesPermitidas.includes(c.id))))
+      ).map((c: any) => ({
+        id: c.id,
+        nome: c.profile_name || 'Atendente (WhatsApp)',
+        canal: c.nome,
+        ativo: !!c.is_active,
+        cor: c.cor_responsavel_whatsapp || '',
+      }));
+      return Response.json({ responsaveis, canais, pode_gerenciar_cores: podeGerenciar });
     }
 
     if (modo === 'minhas') {

@@ -722,6 +722,8 @@ export default function BatePapo() {
     },
   });
   const responsaveisWhatsapp = dadosResponsaveis?.responsaveis;
+  const canaisWhatsapp = dadosResponsaveis?.canais;
+  const coresPorCanal = useMemo(() => new Map((canaisWhatsapp || []).map(canal => [canal.id, canal.cor])), [canaisWhatsapp]);
   const { porColaborador: coresPorColaborador, porUsuario: coresPorUsuario } = useMemo(() => {
     const porColaborador = new Map();
     const porUsuario = new Map();
@@ -733,6 +735,13 @@ export default function BatePapo() {
     }
     return { porColaborador, porUsuario };
   }, [responsaveisWhatsapp]);
+
+  const corDoResponsavel = (conversa) => {
+    if (conversa.responsavel_id === 'whatsapp_celular') return coresPorCanal.get(conversa.connection_id);
+    const id = conversa.responsavel_nome ? conversa.responsavel_id : conversa.usuario_responsavel_id;
+    const userId = conversa.responsavel_nome ? conversa.responsavel_user_id : conversa.usuario_responsavel_user_id;
+    return coresPorColaborador.get(id) ?? coresPorUsuario.get(userId || id);
+  };
 
   // Dados para o modal de criar tarefa
   const { colaboradores: colaboradoresTarefa, clientes: clientesTarefa, statusList: statusListTarefa, setores: setoresTarefa, subsetores: subsetoresTarefa } = useTarefaFormData(empresaId);
@@ -1829,6 +1838,7 @@ export default function BatePapo() {
             empresaId={empresaId}
             queryKey={chaveResponsaveis}
             responsaveis={responsaveisWhatsapp}
+            canais={canaisWhatsapp || []}
             onClose={() => setEmpresaCoresAberta(null)}
           />
         )}
@@ -2175,12 +2185,7 @@ export default function BatePapo() {
                                 </div>
                               );
                             })()}
-                            <StatusConversaBadge
-                              conversa={c}
-                              corResponsavel={c.responsavel_nome
-                                ? (coresPorColaborador.get(c.responsavel_id) ?? coresPorUsuario.get(c.responsavel_user_id || c.responsavel_id))
-                                : (coresPorColaborador.get(c.usuario_responsavel_id) ?? coresPorUsuario.get(c.usuario_responsavel_user_id || c.usuario_responsavel_id))}
-                            />
+                            <StatusConversaBadge conversa={c} corResponsavel={corDoResponsavel(c)} />
                             {microtarefasPorConversa[c.id]?.[0] && (() => {
                               const tarefa = microtarefasPorConversa[c.id][0];
                               const atrasada = tarefa.vencimento_em && new Date(tarefa.vencimento_em) < new Date();

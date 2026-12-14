@@ -9,7 +9,6 @@ import {
 import {
   MoreVertical,
   ImageIcon,
-  RefreshCw,
   Users,
   MessageCircle,
   Lock,
