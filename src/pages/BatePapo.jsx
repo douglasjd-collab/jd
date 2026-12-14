@@ -71,6 +71,7 @@ import AvatarContato from '@/components/chat/AvatarContato';
 import TarefaFormModal from '@/components/tarefas/TarefaFormModal';
 import { useTarefaFormData } from '@/hooks/useTarefaFormData';
 import TransferirAtendimentoModal from '@/components/chat/TransferirAtendimentoModal';
+import CoresResponsaveisDialog from '@/components/chat/CoresResponsaveisDialog';
 import TagsModal from '@/components/chat/TagsModal';
 import TagsGerenciamentoModal from '@/components/chat/TagsGerenciamentoModal';
 import FunilSelectionModal from '@/components/chat/FunilSelectionModal';
@@ -394,6 +395,7 @@ export default function BatePapo() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversaTarefa?.id]);
   const [transferirModal, setTransferirModal] = useState(null); // conversa a transferir
+  const [empresaCoresAberta, setEmpresaCoresAberta] = useState(null);
   const [revisaoLeitura, setRevisaoLeitura] = useState(0);
   const [crmEmFoco, setCrmEmFoco] = useState(() => document.visibilityState === 'visible' && document.hasFocus());
   useEffect(() => {
@@ -508,44 +510,63 @@ export default function BatePapo() {
   };
 
   const handleTransferir = async (conversa, colaborador) => {
+    let atualizacao;
     try {
-      const tarefasDaConversa = await base44.entities.Tarefa.filter({
-        empresa_id: empresaId,
+      const { data } = await base44.functions.invoke('transferirAtendimentoWhatsapp', {
         conversa_id: conversa.id,
-        microtarefa: true,
-      }, '-created_date', 500);
-      const microtarefasPendentes = (tarefasDaConversa || []).filter(
-        tarefa => !['concluida', 'concluido', 'arquivado', 'arquivada', 'cancelada', 'cancelado'].includes(tarefa.status)
-      );
+        colaborador_id: colaborador.id,
+      });
+      if (!data?.success || data.conversa?.id !== conversa.id ||
+          data.conversa.responsavel_id !== colaborador.id || data.conversa.status !== 'ativa') {
+        throw new Error(data?.error || 'O CRM não confirmou a transferência.');
+      }
+      atualizacao = data.conversa;
+    } catch (e) {
+      toast.error('Erro ao transferir: ' + (e?.response?.data?.error || e.message));
+      throw e;
+    }
 
-      const resposta = await base44.functions.invoke('transferirAtendimentoWhatsapp', { conversa_id: conversa.id, colaborador_id: colaborador.id });
-      const dadosTransferencia = resposta?.data?.conversa || { responsavel_id: colaborador.id, responsavel_nome: colaborador.nome, atendimento_transferido_para_id: colaborador.id };
-      queryClient.setQueryData(['conversas-whatsapp', empresaId], (old = []) =>
-        (Array.isArray(old) ? old : []).map(c => c.id === conversa.id ? { ...c, ...dadosTransferencia } : c)
-      );
-      setConversaSelecionada(prev => prev?.id === conversa.id ? { ...prev, ...dadosTransferencia } : prev);
-      queryClient.invalidateQueries({ queryKey: ['contadores-bate-papo', empresaId] });
+    const lista = { queryKey: ['conversas-whatsapp', empresaId, user?.id] };
+    const busca = { queryKey: ['busca-conversas-global', empresaId] };
+    await Promise.all([queryClient.cancelQueries(lista), queryClient.cancelQueries(busca)]);
+    const atualizarLista = dados => Array.isArray(dados)
+      ? dados.map(c => c.id === conversa.id ? { ...c, ...atualizacao } : c)
+      : dados;
+    queryClient.setQueriesData(lista, atualizarLista);
+    queryClient.setQueriesData(busca, atualizarLista);
+    setConversaSelecionada(prev => prev?.id === conversa.id ? { ...prev, ...atualizacao } : prev);
+    queryClient.invalidateQueries(lista);
+    queryClient.invalidateQueries(busca);
+    queryClient.invalidateQueries({ queryKey: ['contadores-bate-papo', empresaId] });
+    toast.success(`Atendimento transferido para ${colaborador.nome}.`);
 
-      if (microtarefasPendentes.length > 0) {
-        await Promise.all(microtarefasPendentes.map(tarefa =>
+    try {
+      const filtro = { empresa_id: empresaId, conversa_id: conversa.id, microtarefa: true };
+      const pendentes = [];
+      const limite = 100;
+      const finalizadas = ['concluida', 'concluido', 'arquivado', 'arquivada', 'cancelada', 'cancelado'];
+      for (let inicio = 0; ; inicio += limite) {
+        const tarefas = await base44.entities.Tarefa.filter(filtro, 'id', limite, inicio);
+        pendentes.push(...tarefas.filter(tarefa => (
+          !finalizadas.includes(tarefa.status) && tarefa.responsavel_principal_id !== colaborador.id
+        )));
+        if (tarefas.length < limite) break;
+      }
+      let falhas = 0;
+      for (let inicio = 0; inicio < pendentes.length; inicio += 6) {
+        const resultados = await Promise.allSettled(pendentes.slice(inicio, inicio + 6).map(tarefa =>
           base44.entities.Tarefa.update(tarefa.id, {
             responsavel_principal_id: colaborador.id,
             responsavel_principal_nome: colaborador.nome,
           })
         ));
+        falhas += resultados.filter(resultado => resultado.status === 'rejected').length;
       }
-
-      queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', empresaId] });
+      if (falhas) toast.warning(`Atendimento transferido. ${falhas} microtarefa(s) ficaram pendentes de reatribuição.`);
+    } catch {
+      toast.warning('Atendimento transferido. Não foi possível conferir as microtarefas.');
+    } finally {
       queryClient.invalidateQueries({ queryKey: ['microtarefas-chat', empresaId] });
-
-      if (microtarefasPendentes.length > 0) {
-        toast.success(`✅ Atendimento transferido para ${colaborador.nome}. ${microtarefasPendentes.length} microtarefa${microtarefasPendentes.length === 1 ? '' : 's'} atribuída${microtarefasPendentes.length === 1 ? '' : 's'} ao novo responsável.`);
-      } else {
-        toast.success(`✅ Atendimento transferido para ${colaborador.nome}`);
-      }
-    } catch (e) {
-      toast.error('Erro ao transferir: ' + e.message);
-      throw e;
     }
   };
 
@@ -685,6 +706,33 @@ export default function BatePapo() {
       catch { return []; }
     },
   });
+
+  const chaveResponsaveis = ['responsaveis-whatsapp', empresaId, user?.id];
+  const { data: dadosResponsaveis, isPending: carregandoResponsaveis, isError: erroResponsaveis } = useQuery({
+    queryKey: chaveResponsaveis,
+    enabled: !!empresaId && !!user?.id,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const { data } = await base44.functions.invoke('permissoesWhatsapp', {
+        modo: 'responsaveis',
+        empresa_id: empresaId,
+      });
+      if (!Array.isArray(data?.responsaveis)) throw new Error(data?.error || 'Erro ao carregar responsáveis.');
+      return data;
+    },
+  });
+  const responsaveisWhatsapp = dadosResponsaveis?.responsaveis;
+  const { porColaborador: coresPorColaborador, porUsuario: coresPorUsuario } = useMemo(() => {
+    const porColaborador = new Map();
+    const porUsuario = new Map();
+    for (const pessoa of responsaveisWhatsapp || []) {
+      porColaborador.set(pessoa.id, pessoa.cor);
+      if (pessoa.user_id && (pessoa.ativo || !porUsuario.has(pessoa.user_id))) {
+        porUsuario.set(pessoa.user_id, pessoa.cor);
+      }
+    }
+    return { porColaborador, porUsuario };
+  }, [responsaveisWhatsapp]);
 
   // Dados para o modal de criar tarefa
   const { colaboradores: colaboradoresTarefa, clientes: clientesTarefa, statusList: statusListTarefa, setores: setoresTarefa, subsetores: subsetoresTarefa } = useTarefaFormData(empresaId);
@@ -987,8 +1035,8 @@ export default function BatePapo() {
       // Aplica a mudança na lista na hora; se a conversa aberta recebeu mensagem, o painel atualiza junto.
       const conv = event.data; let novaNaConversaAberta = false;
       if (conv?.id) {
-        queryClient.setQueryData(['conversas-whatsapp', empresaId], (old = []) => {
-          // Evento em tempo real não passa pela autorização por conexão: só atualiza conversa já liberada.
+        queryClient.setQueriesData({ queryKey: ['conversas-whatsapp', empresaId, user?.id] }, (old) => {
+          // Atualiza apenas conversas já carregadas para o usuário atual.
           if (!Array.isArray(old) || !old.some(c => c.id === conv.id)) return old;
           return old.map(c => {
             if (c.id === conv.id && conv.data_ultima_mensagem && conv.data_ultima_mensagem !== c.data_ultima_mensagem && conv.id === conversaSelecionadaIdRef.current) novaNaConversaAberta = true;
@@ -996,14 +1044,15 @@ export default function BatePapo() {
           });
         }); if (novaNaConversaAberta) queryClient.invalidateQueries({ queryKey: ['mensagens-whatsapp', conv.id], exact: true, refetchType: 'active' });
       }
-      // Updates já chegam completos pela assinatura; criação reconcilia o contato em segundo plano.
-      if (event.type === 'create') refetchConversasComDebounce();
+      // A transferência pode colocar a conversa na fila de outro atendente.
+      // A listagem autorizada decide para quem ela deve aparecer.
+      if (event.type === 'create' || conv?.atendimento_transferido_para_id) refetchConversasComDebounce();
     });
     const unsubTarefa = base44.entities.Tarefa.subscribe(() => {
       queryClient.invalidateQueries({ queryKey: ['microtarefas-chat', empresaId] });
     });
     return () => { unsubConv(); unsubTarefa(); };
-  }, [empresaId, limiteConversas, refetchConversasComDebounce, queryClient]);
+  }, [empresaId, user?.id, limiteConversas, refetchConversasComDebounce, queryClient]);
 
 
 
@@ -1646,13 +1695,15 @@ export default function BatePapo() {
   // Contadores por aba — campanhas (sem resposta) não entram nos filtros principais
   const ehTransferidaAtiva = (c) => !isGrupo(c) && c.status === 'ativa' && !!c.responsavel_id && c.atendimento_transferido_para_id === c.responsavel_id && atendenteDentroDoTempo(c);
   const ehFinalizada = (c) => !isGrupo(c) && c.status === 'encerrada';
+  const souResponsavelAtivo = (c) => c.status === 'ativa' && atendenteDentroDoTempo(c) && !!user?.id &&
+    (c.responsavel_user_id === user.id || c.responsavel_id === user.id || c.responsavel_id === user.colaborador_id);
   const contadoresLocais = {
     todas: conversas.filter(c => conversaDisponivel(c) && (isGrupo(c) || c.status !== 'campanha')).length,
     espera: conversasValidas.filter(c => estaEmEsperaFiltro(c)).length,
     ativa: conversasValidas.filter(c => estaEmAtendimentoFiltro(c)).length,
     transferida: conversasValidas.filter(ehTransferidaAtiva).length,
     encerrada: conversasValidas.filter(ehFinalizada).length,
-    meu: conversasValidas.filter(c => c.status === 'ativa' && atendenteDentroDoTempo(c) && c.responsavel_id === (user?.colaborador_id || user?.id)).length,
+    meu: conversasValidas.filter(souResponsavelAtivo).length,
     grupos: conversasGrupos.length,
     campanhas: conversas.filter(c => !isGrupo(c) && c.status === 'campanha').length,
     prioritarios: conversasValidas.filter(c => c.atendimento_prioritario).length,
@@ -1708,7 +1759,7 @@ export default function BatePapo() {
       if (filtroStatus === 'ativa')      return estaEmAtendimentoFiltro(c);
       if (filtroStatus === 'encerrada')  return ehFinalizada(c);
       if (filtroStatus === 'transferida') return ehTransferidaAtiva(c);
-      if (filtroStatus === 'meu')        return c.status === 'ativa' && atendenteDentroDoTempo(c) && c.responsavel_id === (user?.colaborador_id || user?.id);
+      if (filtroStatus === 'meu')        return souResponsavelAtivo(c);
       if (filtroStatus === 'campanhas')  return c.status === 'campanha';
       if (filtroStatus === 'microtarefas') return !!microtarefasPorConversa[c.id]?.length;
       if (filtroStatus === 'funil')        return estaNoFunil(c);
@@ -1768,9 +1819,19 @@ export default function BatePapo() {
           open={!!transferirModal}
           onOpenChange={(v) => !v && setTransferirModal(null)}
           conversa={transferirModal}
-          empresaId={empresaId}
+          colaboradores={responsaveisWhatsapp || []}
+          carregando={carregandoResponsaveis}
+          erro={erroResponsaveis && !responsaveisWhatsapp}
           onTransferir={handleTransferir}
         />
+        {empresaCoresAberta === empresaId && empresaId && dadosResponsaveis?.pode_gerenciar_cores && (
+          <CoresResponsaveisDialog
+            empresaId={empresaId}
+            queryKey={chaveResponsaveis}
+            responsaveis={responsaveisWhatsapp}
+            onClose={() => setEmpresaCoresAberta(null)}
+          />
+        )}
 
         {/* Modal Criar Tarefa */}
         <TarefaFormModal
@@ -1941,7 +2002,9 @@ export default function BatePapo() {
                   refetchConversas={refetchConversas}
                   sincronizarTodosContatosEvolution={sincronizarTodosContatosEvolution}
                   sincronizarHistoricoTodasConversas={sincronizarHistoricoTodasConversas}
-                  setAgendadasOpen={setAgendadasOpen} podeGerenciarPermissoes={user?.role === 'admin' || ['admin', 'gerente', 'master', 'super_admin'].includes(user?.perfil)} onAbrirPermissoes={() => setPermissoesOpen(true)}
+                  setAgendadasOpen={setAgendadasOpen}
+                  onAbrirCores={dadosResponsaveis?.pode_gerenciar_cores ? () => setEmpresaCoresAberta(empresaId) : undefined}
+                  podeGerenciarPermissoes={user?.role === 'admin' || ['admin', 'gerente', 'master', 'super_admin'].includes(user?.perfil)} onAbrirPermissoes={() => setPermissoesOpen(true)}
                 />
               </div>
             </CardHeader>
@@ -2112,7 +2175,12 @@ export default function BatePapo() {
                                 </div>
                               );
                             })()}
-                            <StatusConversaBadge conversa={c} />
+                            <StatusConversaBadge
+                              conversa={c}
+                              corResponsavel={c.responsavel_nome
+                                ? (coresPorColaborador.get(c.responsavel_id) ?? coresPorUsuario.get(c.responsavel_user_id || c.responsavel_id))
+                                : (coresPorColaborador.get(c.usuario_responsavel_id) ?? coresPorUsuario.get(c.usuario_responsavel_user_id || c.usuario_responsavel_id))}
+                            />
                             {microtarefasPorConversa[c.id]?.[0] && (() => {
                               const tarefa = microtarefasPorConversa[c.id][0];
                               const atrasada = tarefa.vencimento_em && new Date(tarefa.vencimento_em) < new Date();
