@@ -17,6 +17,7 @@ import {
   Tag,
   CalendarClock,
   ShieldCheck,
+  Palette,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { base44 } from '@/api/base44Client';
@@ -26,6 +27,7 @@ export default function BatePapoMenu({
   empresaId,
   podeGerenciarPermissoes = false,
   onAbrirPermissoes,
+  onAbrirCores,
   sincronizando,
   setSincronizando,
   setGerenciamentoTagsOpen,
@@ -79,6 +81,12 @@ export default function BatePapoMenu({
           <CalendarClock className="mr-2 h-4 w-4" />
           Mensagens Agendadas
         </DropdownMenuItem>
+        {onAbrirCores && (
+          <DropdownMenuItem onClick={onAbrirCores}>
+            <Palette className="mr-2 h-4 w-4" />
+            Cores dos responsáveis
+          </DropdownMenuItem>
+        )}
         {podeGerenciarPermissoes && (
           <DropdownMenuItem onClick={() => onAbrirPermissoes?.()}>
             <ShieldCheck className="mr-2 h-4 w-4" />

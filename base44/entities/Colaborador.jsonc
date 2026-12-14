@@ -319,6 +319,11 @@
       "default": "auto",
       "description": "API preferida para WhatsApp pessoal do colaborador"
     },
+    "cor_responsavel_whatsapp": {
+      "type": "string",
+      "pattern": "^(#[0-9a-fA-F]{6})?$",
+      "description": "Cor da etiqueta do responsável no Bate-papo"
+    },
     "whatsapp_pessoal_conectado": {
       "type": "boolean",
       "default": false,

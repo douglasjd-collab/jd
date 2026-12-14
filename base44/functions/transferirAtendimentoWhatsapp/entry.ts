@@ -42,12 +42,18 @@ export default async function (req: Request): Promise<Response> {
     if (destino.empresa_id !== conversa.empresa_id) {
       return Response.json({ error: 'Colaborador de outra empresa' }, { status: 403 });
     }
+    if (destino.status !== 'ativo') {
+      return Response.json({ error: 'O colaborador está inativo' }, { status: 400 });
+    }
     if (!destino.user_id || destino.user_id === 'pending') {
       return Response.json({ error: 'Colaborador sem usuário vinculado' }, { status: 400 });
     }
 
     // A conexão é a da conversa — nunca um seletor global.
     const acessoDestino = await carregarAcessoWhatsapp({ db, user: { id: destino.user_id }, empresaId: conversa.empresa_id });
+    if (acessoDestino.erroLeitura) {
+      return Response.json({ error: 'Não foi possível validar o acesso do colaborador ao WhatsApp' }, { status: 503 });
+    }
     const nivelDestino = nivelNaConexao(acessoDestino, conversa.connection_id);
     if (nivelDestino === 'sem_acesso') {
       return Response.json({ error: 'O colaborador não tem acesso a esta conexão de WhatsApp' }, { status: 400 });
@@ -101,11 +107,11 @@ export default async function (req: Request): Promise<Response> {
       transferencias_json: JSON.stringify(historico.slice(-100)),
     };
 
-    await db.ConversaWhatsapp.update(conversa.id, dadosTransferencia);
+    const atualizada = await db.ConversaWhatsapp.update(conversa.id, dadosTransferencia);
 
     return Response.json({
       success: true,
-      conversa: { ...conversa, ...dadosTransferencia },
+      conversa: { ...dadosTransferencia, id: conversa.id, status: atualizada?.status ?? dadosTransferencia.status },
       responsavel_anterior: conversa.responsavel_nome || null,
       conexao_preservada: conversa.connection_id || null,
       nivel_destino: nivelDestino,

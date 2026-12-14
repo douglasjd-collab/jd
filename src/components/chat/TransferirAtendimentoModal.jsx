@@ -11,27 +11,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ArrowRightLeft, Search, Loader2, Check } from "lucide-react";
-import { useQuery } from '@tanstack/react-query';
-import { base44 } from '@/api/base44Client';
+import { estiloCorResponsavel } from '@/components/chat/coresResponsaveis';
 
-export default function TransferirAtendimentoModal({ open, onOpenChange, conversa, empresaId, onTransferir }) {
+export default function TransferirAtendimentoModal({ open, onOpenChange, conversa, colaboradores, carregando, erro, onTransferir }) {
   const [busca, setBusca] = useState('');
   const [selecionado, setSelecionado] = useState(null);
   const [transferindo, setTransferindo] = useState(false);
 
-  const { data: colaboradores = [] } = useQuery({
-    queryKey: ['colaboradores-transfer', empresaId],
-    enabled: !!empresaId && open,
-    queryFn: () => base44.entities.Colaborador.filter({ empresa_id: empresaId, status: 'ativo' }, 'nome', 100),
-  });
-
-  const filtrados = colaboradores.filter(c =>
-    (c.nome || '').toLowerCase().includes(busca.toLowerCase()) ||
-    (c.email || '').toLowerCase().includes(busca.toLowerCase())
-  );
+  const termo = busca.trim().toLowerCase();
+  const filtrados = colaboradores.filter(c => c.ativo && (
+    (c.nome || '').toLowerCase().includes(termo) ||
+    (c.email || '').toLowerCase().includes(termo)
+  ));
 
   const handleTransferir = async () => {
-    if (!selecionado || !conversa) return;
+    if (!selecionado || !conversa || transferindo) return;
     setTransferindo(true);
     try {
       await onTransferir(conversa, selecionado);
@@ -46,6 +40,7 @@ export default function TransferirAtendimentoModal({ open, onOpenChange, convers
   };
 
   const handleClose = (v) => {
+    if (transferindo) return;
     if (!v) { setSelecionado(null); setBusca(''); }
     onOpenChange(v);
   };
@@ -66,7 +61,7 @@ export default function TransferirAtendimentoModal({ open, onOpenChange, convers
               Conversa: <span className="font-semibold text-slate-800">{conversa.cliente_nome || conversa.cliente_telefone}</span>
             </div>
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              As microtarefas pendentes desta conversa também serão atribuídas ao atendente selecionado.
+              A conversa continua aberta com o novo responsável. As microtarefas pendentes acompanham a transferência.
             </p>
           </div>
         )}
@@ -84,7 +79,11 @@ export default function TransferirAtendimentoModal({ open, onOpenChange, convers
           </div>
 
           <div className="space-y-1 max-h-52 overflow-y-auto">
-            {filtrados.length === 0 ? (
+            {carregando ? (
+              <p className="text-xs text-slate-500 text-center py-4" role="status">Carregando responsáveis…</p>
+            ) : erro ? (
+              <p className="text-xs text-red-700 text-center py-4" role="alert">Não foi possível carregar os responsáveis.</p>
+            ) : filtrados.length === 0 ? (
               <p className="text-xs text-slate-400 text-center py-4">Nenhum colaborador encontrado</p>
             ) : filtrados.map(colab => {
               const ativo = selecionado?.id === colab.id;
@@ -93,6 +92,7 @@ export default function TransferirAtendimentoModal({ open, onOpenChange, convers
                 <button
                   key={colab.id}
                   onClick={() => setSelecionado(colab)}
+                  disabled={transferindo}
                   className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left transition-all border ${
                     ativo
                       ? 'bg-blue-50 border-blue-300 text-blue-800'
@@ -109,7 +109,7 @@ export default function TransferirAtendimentoModal({ open, onOpenChange, convers
                     )}
                   </Avatar>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{colab.nome}</p>
+                    <p className="inline-block max-w-full truncate rounded-full px-1.5 text-sm font-medium" style={estiloCorResponsavel(colab.cor)}>{colab.nome}</p>
                     {colab.cargo && <p className="text-[11px] text-slate-500 truncate">{colab.cargo}</p>}
                   </div>
                   {ativo && <Check className="w-4 h-4 text-blue-600 flex-shrink-0" />}
@@ -120,7 +120,7 @@ export default function TransferirAtendimentoModal({ open, onOpenChange, convers
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => handleClose(false)}>Cancelar</Button>
+          <Button variant="outline" onClick={() => handleClose(false)} disabled={transferindo}>Cancelar</Button>
           <Button
             onClick={handleTransferir}
             disabled={!selecionado || transferindo}
