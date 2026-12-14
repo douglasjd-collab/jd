@@ -46,12 +46,16 @@ Deno.serve(async (req) => {
     // depois manter só o que ele pode ver (nunca ampliar o limite do resultado).
     const limiteBusca = acesso.irrestrito ? limit : 10000;
 
-    // Buscar TODAS as conversas (exceto grupos bloqueados)
-    const conversas = await base44.asServiceRole.entities.ConversaWhatsapp.filter(
-      { empresa_id: empresaId },
-      '-data_ultima_mensagem',
-      limiteBusca
-    );
+    const entidade = base44.asServiceRole.entities.ConversaWhatsapp;
+    const [recentes, transferidas] = await Promise.all([
+      entidade.filter({ empresa_id: empresaId }, '-data_ultima_mensagem', limiteBusca),
+      entidade.filter({
+        empresa_id: empresaId,
+        status: 'ativa',
+        atendimento_transferido_para_id: { $exists: true, $nin: [null, ''] },
+      }, '-data_ultima_mensagem', 10000),
+    ]);
+    const conversas = [...new Map([...recentes, ...transferidas].map(c => [c.id, c])).values()];
 
     // Somente conversas autorizadas seguem para deduplicação, contatos e resposta.
     const visiveis = acesso.irrestrito
@@ -122,6 +126,7 @@ Deno.serve(async (req) => {
     // Sem buscar mensagens individuais (evita rate limit)
     // ═══════════════════════════════════════════════════════════
     console.log(`📊 Conversas autorizadas: ${visiveis.length} de ${conversas.length} | Válidas (não-bloqueadas): ${conversasValidas.length}`);
+    const transferidasValidas = new Map();
     const conversasPorTelNorm = {};
     for (const conversa of conversasValidas) {
       const tel = conversa.cliente_telefone || '';
@@ -137,7 +142,15 @@ Deno.serve(async (req) => {
         continue;
       }
 
+      // A transferência pertence à conversa exata, mesmo quando há duplicatas na conexão.
+      if (conversa.status === 'ativa' && conversa.atendimento_transferido_para_id) {
+        transferidasValidas.set(conversa.id, conversa);
+        conversasPorTelNorm[chave] = conversa;
+        continue;
+      }
+
       const existente = conversasPorTelNorm[chave];
+      if (existente?.status === 'ativa' && existente.atendimento_transferido_para_id) continue;
       if (!existente) {
         conversasPorTelNorm[chave] = conversa;
       } else {
@@ -160,7 +173,10 @@ Deno.serve(async (req) => {
     // ═══════════════════════════════════════════════════════════
     // PASSO 2: Montar resultado final
     // ═══════════════════════════════════════════════════════════
-    const resultado = Object.values(conversasPorTelNorm).map(conversa => {
+    const unicas = new Map(Object.values(conversasPorTelNorm).map(conversa => [conversa.id, conversa]));
+    for (const [id, conversa] of transferidasValidas) unicas.set(id, conversa);
+
+    const resultado = [...unicas.values()].map(conversa => {
       const tel = (conversa.cliente_telefone || '').replace(/\D/g, '');
       // Buscar contato por todas as variantes do número
       let contato = null;
@@ -179,9 +195,12 @@ Deno.serve(async (req) => {
         ultimo_remetente: conversa.ultimo_remetente || null,
         responsavel_id: conversa.responsavel_id || null,
         responsavel_nome: conversa.responsavel_nome || null,
+        responsavel_user_id: conversa.responsavel_user_id || null,
         responsavel_expira_em: conversa.responsavel_expira_em || null,
         usuario_responsavel_id: conversa.usuario_responsavel_id || null,
         usuario_responsavel_nome: conversa.usuario_responsavel_nome || null,
+        usuario_responsavel_user_id: conversa.usuario_responsavel_user_id || null,
+        atendimento_transferido_para_id: conversa.atendimento_transferido_para_id || null,
         tipo_conexao: conversa.tipo_conexao || null,
         canal_origem: conversa.canal_origem || null,
         provider: conversa.provider || null,

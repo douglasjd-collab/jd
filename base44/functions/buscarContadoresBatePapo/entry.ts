@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
       todas: conversas.filter(c => !bloqueada(c) && c.status !== 'campanha').length,
       espera: conversas.filter(espera).length,
       ativa: conversas.filter(atendimento).length,
-      transferida: conversas.filter(c => individual(c) && c.status === 'ativa' && c.atendimento_transferido_para_id === c.responsavel_id && responsavelAtivo(c)).length,
+      transferida: conversas.filter(c => !bloqueada(c) && c.status === 'ativa' && !!c.atendimento_transferido_para_id).length,
       encerrada: conversas.filter(c => individual(c) && c.status === 'encerrada').length,
       meu: conversas.filter(c => individual(c) && c.status === 'ativa' && responsavelAtivo(c) && c.responsavel_id === responsavel_id).length,
       grupos: conversas.filter(c => grupo(c) && !bloqueada(c)).length,

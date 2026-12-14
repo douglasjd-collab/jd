@@ -478,7 +478,8 @@ export default function BatePapo() {
 
   const [encerrandoTransferidos, setEncerrandoTransferidos] = useState(false);
   const encerrarTodosTransferidos = async () => {
-    if (!confirm(`Encerrar todas as ${contadores.transferida} conversas transferidas?`)) return;
+    const ids = conversasTransferidas.map(c => c.id);
+    if (!ids.length || !confirm(`Encerrar todas as ${ids.length} conversas transferidas?`)) return;
     setEncerrandoTransferidos(true);
     try {
       let hasMore = true;
@@ -487,13 +488,12 @@ export default function BatePapo() {
           {
             empresa_id: empresaId,
             status: 'ativa',
-            atendimento_transferido_para_id: { $exists: true, $ne: null },
-            responsavel_expira_em: { $gt: new Date().toISOString() },
-            $expr: { $eq: ['$atendimento_transferido_para_id', '$responsavel_id'] },
+            id: { $in: ids },
+            atendimento_transferido_para_id: { $exists: true, $nin: [null, ''] },
           },
           {
             $set: { status: 'encerrada', atendimento_prioritario: false },
-            $unset: { responsavel_id: '', responsavel_nome: '', responsavel_expira_em: '', atendimento_transferido_para_id: '' },
+            $unset: { responsavel_id: '', responsavel_nome: '', responsavel_user_id: '', responsavel_expira_em: '', atendimento_transferido_para_id: '' },
           }
         );
         hasMore = !!resp?.has_more;
@@ -517,7 +517,8 @@ export default function BatePapo() {
         colaborador_id: colaborador.id,
       });
       if (!data?.success || data.conversa?.id !== conversa.id ||
-          data.conversa.responsavel_id !== colaborador.id || data.conversa.status !== 'ativa') {
+          data.conversa.responsavel_id !== colaborador.id ||
+          data.conversa.atendimento_transferido_para_id !== colaborador.id || data.conversa.status !== 'ativa') {
         throw new Error(data?.error || 'O CRM não confirmou a transferência.');
       }
       atualizacao = data.conversa;
@@ -1702,7 +1703,8 @@ export default function BatePapo() {
   const estaEmAtendimentoFiltro = (c) => c.status === 'ativa' && !estaEmEsperaFiltro(c);
 
   // Contadores por aba — campanhas (sem resposta) não entram nos filtros principais
-  const ehTransferidaAtiva = (c) => !isGrupo(c) && c.status === 'ativa' && !!c.responsavel_id && c.atendimento_transferido_para_id === c.responsavel_id && atendenteDentroDoTempo(c);
+  const ehTransferidaAtiva = (c) => c.status === 'ativa' && !!c.atendimento_transferido_para_id;
+  const conversasTransferidas = conversas.filter(c => conversaDisponivel(c) && ehTransferidaAtiva(c));
   const ehFinalizada = (c) => !isGrupo(c) && c.status === 'encerrada';
   const souResponsavelAtivo = (c) => c.status === 'ativa' && atendenteDentroDoTempo(c) && !!user?.id &&
     (c.responsavel_user_id === user.id || c.responsavel_id === user.id || c.responsavel_id === user.colaborador_id);
@@ -1710,7 +1712,7 @@ export default function BatePapo() {
     todas: conversas.filter(c => conversaDisponivel(c) && (isGrupo(c) || c.status !== 'campanha')).length,
     espera: conversasValidas.filter(c => estaEmEsperaFiltro(c)).length,
     ativa: conversasValidas.filter(c => estaEmAtendimentoFiltro(c)).length,
-    transferida: conversasValidas.filter(ehTransferidaAtiva).length,
+    transferida: conversasTransferidas.length,
     encerrada: conversasValidas.filter(ehFinalizada).length,
     meu: conversasValidas.filter(souResponsavelAtivo).length,
     grupos: conversasGrupos.length,
@@ -1747,6 +1749,8 @@ export default function BatePapo() {
         if (!match) return false;
       }
 
+      if (filtroStatus === 'transferida') return ehTransferidaAtiva(c);
+
       // Grupos: aparecem em 'grupos' e 'todas'
       if (isGrupo(c)) {
         const ativo = c.bloqueado !== true && c.bloqueado !== 'true';
@@ -1767,7 +1771,6 @@ export default function BatePapo() {
       if (filtroStatus === 'espera')     return estaEmEsperaFiltro(c);
       if (filtroStatus === 'ativa')      return estaEmAtendimentoFiltro(c);
       if (filtroStatus === 'encerrada')  return ehFinalizada(c);
-      if (filtroStatus === 'transferida') return ehTransferidaAtiva(c);
       if (filtroStatus === 'meu')        return souResponsavelAtivo(c);
       if (filtroStatus === 'campanhas')  return c.status === 'campanha';
       if (filtroStatus === 'microtarefas') return !!microtarefasPorConversa[c.id]?.length;
@@ -2072,6 +2075,8 @@ export default function BatePapo() {
                         Nenhuma conversa esperando resposta.
                       </p>
                     </div>
+                  ) : conversasFiltradas.length === 0 && filtroStatus === 'transferida' && !searchConversas ? (
+                    <p className="flex items-center justify-center h-32 px-2 text-center text-xs text-slate-500">Nenhum atendimento transferido em aberto.</p>
                   ) : conversasFiltradas.length === 0 ? (
                     <div className="flex items-center justify-center h-32 text-slate-400">
                       <MessageCircle className="w-8 h-8 opacity-40" />
@@ -2259,7 +2264,7 @@ export default function BatePapo() {
                                   </ConversaCardSwipe>
                                   );
                                   })}
-                    {!buscaGlobal && conversas.length >= limiteConversas && (
+                    {!buscaGlobal && filtroStatus !== 'transferida' && conversas.length >= limiteConversas && (
                       <div className="flex justify-center py-3">
                         <Button variant="outline" size="sm" disabled={atualizandoConversas} onClick={() => setLimiteConversas(v => v + 30)}>
                           Carregar conversas anteriores

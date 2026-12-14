@@ -27,9 +27,9 @@ Deno.serve(async (req) => {
       const elegiveis = vencidas.filter(c => c.responsavel_id && !c.atendimento_prioritario);
       for (const conversa of elegiveis) {
         await base44.asServiceRole.entities.ConversaWhatsapp.update(conversa.id, {
-          status: 'ativa', ultimo_remetente: 'cliente',
+          ultimo_remetente: 'cliente',
           responsavel_id: null, responsavel_nome: null, responsavel_user_id: null,
-          responsavel_expira_em: null, atendimento_transferido_para_id: null,
+          responsavel_expira_em: null,
         });
         totalLimpos++;
       }
