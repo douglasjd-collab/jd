@@ -1,0 +1,115 @@
+{
+  "name": "AvisoTransferenciaAtendimento",
+  "type": "object",
+  "description": "Aviso de atendimento transferido para um colaborador. Alimenta a mensagem no WhatsApp pessoal do destinat\u00e1rio e o popup do CRM com os bot\u00f5es Atender agora e Atender depois.",
+  "properties": {
+    "empresa_id": {
+      "type": "string",
+      "description": "ID da empresa"
+    },
+    "conversa_id": {
+      "type": "string",
+      "description": "ID da ConversaWhatsapp transferida"
+    },
+    "connection_id": {
+      "type": "string",
+      "description": "ID da conex\u00e3o WhatsApp usada na conversa ap\u00f3s a transfer\u00eancia"
+    },
+    "destino_user_id": {
+      "type": "string",
+      "description": "ID do usu\u00e1rio autenticado que recebeu a transfer\u00eancia"
+    },
+    "destino_colaborador_id": {
+      "type": "string",
+      "description": "ID do colaborador que recebeu a transfer\u00eancia"
+    },
+    "destino_nome": {
+      "type": "string",
+      "description": "Nome do colaborador que recebeu a transfer\u00eancia"
+    },
+    "cliente_nome": {
+      "type": "string",
+      "description": "Nome do cliente da conversa (denormalizado)"
+    },
+    "cliente_telefone": {
+      "type": "string",
+      "description": "Telefone do cliente da conversa (denormalizado)"
+    },
+    "ultima_mensagem": {
+      "type": "string",
+      "description": "Resumo da \u00faltima mensagem da conversa no momento da transfer\u00eancia"
+    },
+    "transferido_por_id": {
+      "type": "string",
+      "description": "ID do usu\u00e1rio que transferiu"
+    },
+    "transferido_por_nome": {
+      "type": "string",
+      "description": "Nome do usu\u00e1rio que transferiu"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendente",
+        "atendido",
+        "depois"
+      ],
+      "default": "pendente",
+      "description": "pendente = aguardando resposta do destinat\u00e1rio; atendido = escolheu Atender agora; depois = escolheu Atender depois (a conversa continua aguardando atendimento)",
+      "enumColors": [
+        "yellow",
+        "green",
+        "gray"
+      ]
+    },
+    "whatsapp_enviado_em": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data/hora em que a mensagem no WhatsApp pessoal do destinat\u00e1rio foi enviada"
+    },
+    "whatsapp_erro": {
+      "type": "string",
+      "description": "Erro do envio da mensagem no WhatsApp pessoal, quando houver"
+    },
+    "respondido_em": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Data/hora em que o destinat\u00e1rio respondeu ao aviso"
+    }
+  },
+  "required": [
+    "empresa_id",
+    "conversa_id",
+    "destino_user_id",
+    "status"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "data.destino_user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

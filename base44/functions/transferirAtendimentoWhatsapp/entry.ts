@@ -10,6 +10,38 @@ import { carregarConversaAutorizada, carregarAcessoWhatsapp, nivelNaConexao } fr
 // ═══════════════════════════════════════════════════════════════════════════
 
 const TEMPO_ATENDIMENTO_MS = 30 * 60 * 1000;
+const APP_URL = 'https://app.jdpromotora.com.br';
+
+function normalizarTelefone(telefone: any): string {
+  let numero = String(telefone || '').replace(/\D/g, '');
+  if (!numero.startsWith('55') && numero.length >= 10 && numero.length <= 11) numero = '55' + numero;
+  return numero;
+}
+
+function agoraBrasilia(): string {
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Sao_Paulo',
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(new Date());
+}
+
+// Mensagem que o novo responsável recebe no WhatsApp pessoal.
+function montarAvisoTransferencia(conversa: any, destino: any, autorNome: string): string {
+  const ultima = String(conversa.ultima_mensagem || '').trim().slice(0, 160);
+  const linhas = [
+    '🔔 *ATENDIMENTO TRANSFERIDO PARA VOCÊ*',
+    '',
+    `👤 Cliente: ${conversa.cliente_nome || 'Contato sem nome'}`,
+    conversa.cliente_telefone ? `📱 Telefone: ${conversa.cliente_telefone}` : '',
+    autorNome ? `🔁 Transferido por: ${autorNome}` : '',
+    `🕒 ${agoraBrasilia()}`,
+    ultima ? `💬 "${ultima}"` : '',
+    '',
+    `A conversa já está aguardando atendimento no CRM${destino?.nome ? `, ${destino.nome}` : ''}.`,
+    `👉 Atender agora: ${APP_URL}/BatePapo?conversa_id=${conversa.id}`,
+  ];
+  return linhas.filter((l) => l !== '').join('\n');
+}
 
 function jsonArray(bruto: any): any[] {
   try {
@@ -140,8 +172,55 @@ export default async function (req: Request): Promise<Response> {
 
     const atualizada = await db.ConversaWhatsapp.update(conversa.id, dadosTransferencia);
 
+    // Aviso imediato ao novo responsável: registro para o popup do CRM e
+    // mensagem no WhatsApp pessoal dele. Falha de aviso nunca desfaz a
+    // transferência — a conversa já está com o destino.
+    let aviso: any = null;
+    if (destino.user_id !== user.id) {
+      try {
+        aviso = await db.AvisoTransferenciaAtendimento.create({
+          empresa_id: conversa.empresa_id,
+          conversa_id: conversa.id,
+          connection_id: conexaoAdotada,
+          destino_user_id: destino.user_id,
+          destino_colaborador_id: destino.id,
+          destino_nome: destino.nome || '',
+          cliente_nome: conversa.cliente_nome || '',
+          cliente_telefone: conversa.cliente_telefone || '',
+          ultima_mensagem: String(conversa.ultima_mensagem || '').slice(0, 200),
+          transferido_por_id: user.id,
+          transferido_por_nome: registro.autor_nome,
+          status: 'pendente',
+        });
+      } catch (e: any) {
+        console.error('Aviso de transferência não registrado:', e?.message || e);
+      }
+
+      const telefone = normalizarTelefone(destino.telefone);
+      if (aviso && telefone) {
+        try {
+          const envio: any = await base44.asServiceRole.functions.invoke('whatsappService', {
+            connectionId: conexaoAdotada,
+            action: 'sendText',
+            phoneNumber: telefone,
+            text: montarAvisoTransferencia(conversa, destino, registro.autor_nome),
+          });
+          if (envio?.data?.success === false) throw new Error(envio?.data?.error || 'Envio recusado pelo servidor');
+          if (envio?.data?.data?.success === false) throw new Error(envio?.data?.data?.error || 'Envio recusado pelo provedor');
+          await db.AvisoTransferenciaAtendimento.update(aviso.id, {
+            whatsapp_enviado_em: new Date().toISOString(),
+          }).catch(() => {});
+        } catch (e: any) {
+          await db.AvisoTransferenciaAtendimento.update(aviso.id, {
+            whatsapp_erro: String(e?.message || e).slice(0, 300),
+          }).catch(() => {});
+        }
+      }
+    }
+
     return Response.json({
       success: true,
+      aviso_id: aviso?.id || null,
       conversa: { ...dadosTransferencia, id: conversa.id, status: atualizada?.status ?? dadosTransferencia.status },
       responsavel_anterior: conversa.responsavel_nome || null,
       conexao_preservada: conversa.connection_id || null,

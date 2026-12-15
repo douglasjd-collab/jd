@@ -60,6 +60,7 @@ import CentralAtendimento from '@/components/atendimento/CentralAtendimento';
 import CampanhaMonitorGlobal from '@/components/campanhas/CampanhaMonitorGlobal';
 import ChatFlutuante from '@/components/chat/ChatFlutuante';
 import PopupChamadaRecebida from '@/components/chat/PopupChamadaRecebida';
+import PopupTransferenciaAtendimento from '@/components/chat/PopupTransferenciaAtendimento';
 import ConfiguracaoRecebimentoLigacoes from '@/components/chat/ConfiguracaoRecebimentoLigacoes';
 
 // Consultas com opções ({ limit, fields }) devolvem uma página ({ items });
@@ -970,6 +971,9 @@ export default function Layout({ children, currentPageName }) {
       )}
 
       {user?.empresa_id && user.perfil !== 'parceiro' && <PopupChamadaRecebida user={user}/>}
+
+      {/* Aviso de atendimento transferido — popup em qualquer tela do CRM */}
+      {user?.empresa_id && <PopupTransferenciaAtendimento user={user} />}
 
       {/* Monitor de campanhas permanece ativo em todas as áreas do CRM */}
       {user?.empresa_id && user.perfil !== 'parceiro' && <CampanhaMonitorGlobal empresaId={user.empresa_id} />}
