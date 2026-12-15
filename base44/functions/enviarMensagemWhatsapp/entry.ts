@@ -245,8 +245,8 @@ Deno.serve(async (req) => {
     console.log('🔧 URL Evolution final:', evolutionApiUrl);
     console.log('🔧 Instance final:', instanceName);
 
-    // Se o canal da conversa é D-API mas nenhuma conexão casou, BLOQUEAR o envio
-    // (não usar fallback automático — o usuário precisa escolher a API manualmente).
+    // Canal da conversa é D-API? A conexão da própria conversa é a fonte de
+    // verdade — ela nunca é trocada por outra instância.
     // NOTA: não usar `canalAtendimento === 'dapi'` aqui — essa variável é declarada
     // MAIS ABAIXO e dispararia um ReferenceError de TDZ, derrubando todos os envios
     // com HTTP 500. providerSalvo/canalOrigem/tipoConexaoConversa cobrem os mesmos casos
@@ -257,9 +257,44 @@ Deno.serve(async (req) => {
       tipoConexaoConversa === 'dapi' ||
       conversaDoBanco?.canal_atendimento === 'dapi' ||
       conversaDoBanco?.canal_preferencial === 'dapi';
+    // Se a conversa exige D-API mas nenhuma conexão casou — ou se a conversa é
+    // antiga e não tem canal definido — o vínculo é AUTOMÁTICO: usamos a
+    // instância que o atendente tem liberação, preservando a instância da
+    // conversa quando ela ainda existe. Nunca pedimos seleção manual.
+    let canalForcado: string | null = null;
+    const conversaSemCanal =
+      !canalOrigem && !providerSalvo && !tipoConexaoConversa &&
+      !conversaDoBanco?.canal_atendimento && !conversaDoBanco?.canal_preferencial;
+    if (!conexaoDapi && (conversaExigeDapi || conversaSemCanal) && empresaId) {
+      try {
+        const acessoEnvio = await carregarAcessoWhatsapp({ db: base44.asServiceRole.entities, user, empresaId });
+        const ativas = await base44.asServiceRole.entities.WhatsappConnection.filter(
+          { empresa_id: empresaId, provider_type: 'dapi', is_active: true }, '-created_date', 100);
+        const permitidas = acessoEnvio.irrestrito
+          ? ativas
+          : ativas.filter((c: any) => acessoEnvio.conexoesPermitidas.includes(c.id));
+        const daInstancia = instanciaConversa ? permitidas.find((c: any) => c.session_id === instanciaConversa) : null;
+        conexaoDapi = daInstancia || permitidas[0] || null;
+        if (conexaoDapi) {
+          await base44.asServiceRole.entities.ConversaWhatsapp.update(conversa_id, {
+            connection_id: conexaoDapi.id,
+            instancia: conexaoDapi.session_id,
+            provider: 'dapi',
+            tipo_conexao: 'dapi',
+            canal_origem: 'dapi',
+            locked_provider: true,
+          });
+          canalForcado = 'dapi';
+          console.log('✅ Canal vinculado automaticamente:', conexaoDapi.id, conexaoDapi.session_id);
+        }
+      } catch (e) {
+        console.warn('⚠️ Falha ao vincular canal automaticamente:', e.message);
+      }
+    }
+
     if (conversaExigeDapi && !conexaoDapi) {
       return Response.json({
-        error: 'Selecione a API no seletor do bate-papo antes de enviar. A conversa exige D-API mas nenhuma conexão está vinculada.',
+        error: 'Nenhum canal de WhatsApp liberado para o seu usuário. Solicite a liberação ao administrador.',
         success: false,
       }, { status: 400 });
     }
@@ -271,6 +306,7 @@ Deno.serve(async (req) => {
     // phone_number_id_meta NÃO deve forçar Meta sozinho — ele é apenas uma credencial auxiliar.
     // Se canal_origem for 'evolution', é Evolution mesmo que haja phone_number_id_meta.
     const canalAtendimento =
+      canalForcado === 'dapi' ? 'dapi' :
       canalOrigem === 'meta' ? 'meta_oficial' :
       canalOrigem === 'instagram' ? 'instagram' :
       canalOrigem === 'evolution' ? 'evolution' :

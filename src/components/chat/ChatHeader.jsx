@@ -21,7 +21,7 @@ import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import BuscarMensagensBar from './BuscarMensagensBar';
 import GaleriaMidiasPanel from './galeria/GaleriaMidiasPanel';
-import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from './escolherConexaoWhatsapp';
+import { conexoesAutorizadas, conexaoDapiPadrao, conexaoDaConversa, dadosCanalDaConexao } from './escolherConexaoWhatsapp';
 
 export default function ChatHeader({
   conversaSelecionada,
@@ -92,22 +92,30 @@ export default function ChatHeader({
       return;
     }
     
-    const isDapi = 
+    const conexao = conexaoDaConversa(conexoesAtivas, conversaSelecionada);
+    const isMeta =
+      conversaSelecionada.provider === 'whatsapp_meta' ||
+      conversaSelecionada.canal_origem === 'meta' ||
+      conversaSelecionada.instancia === 'META_OFICIAL' ||
+      conexao?.provider_type === 'meta_oficial';
+    const isDapi = !isMeta && (
       conversaSelecionada.provider === 'dapi' ||
       conversaSelecionada.provider_type === 'dapi' ||
       conversaSelecionada.tipo_conexao === 'dapi' ||
-      !!(conversaSelecionada.connection_id && conexoesAtivas.some(c => c.id === conversaSelecionada.connection_id && c.provider_type === 'dapi'));
+      !!conexao
+    );
     
     setEhDapi(isDapi);
   }, [conversaSelecionada, conexaoDapiAtiva, conexoesAtivas]);
 
-  // Conversa presa a um canal que o usuário não atende (canal removido ou de
-  // outra equipe) passa a responder pelo canal D-API autorizado dele ao abrir.
+  // Conversa SEM canal definido (legado) recebe automaticamente o canal do
+  // atendente. Uma conversa que já tem canal — mesmo que o usuário não tenha
+  // permissão nele — NUNCA é trocada aqui: a instância só muda numa
+  // transferência de atendimento.
   useEffect(() => {
     if (!conversaSelecionada?.id || !conexaoDapiAtiva) return;
     if (['meta_oficial', 'instagram'].includes(conversaSelecionada.tipo_conexao)) return;
-    const atual = conversaSelecionada.connection_id;
-    if (atual && conexoesAtivas.some(c => c.id === atual)) return;
+    if (conversaSelecionada.connection_id || conversaSelecionada.instancia) return;
 
     const dados = dadosCanalDaConexao(conexaoDapiAtiva);
     base44.entities.ConversaWhatsapp.update(conversaSelecionada.id, dados)
@@ -116,7 +124,7 @@ export default function ChatHeader({
         queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', empresaId] });
       })
       .catch(() => {});
-  }, [conversaSelecionada?.id, conversaSelecionada?.connection_id, conexaoDapiAtiva?.id, conexoesAtivas.length]);
+  }, [conversaSelecionada?.id, conversaSelecionada?.connection_id, conversaSelecionada?.instancia, conexaoDapiAtiva?.id, conexoesAtivas.length]);
 
   // Resetar override ao trocar de conversa
   useEffect(() => {
@@ -220,15 +228,14 @@ export default function ChatHeader({
   const canalOrigemBanco = conversaSelecionada.canal_origem || null;
   const tipoConexaoEfetivo = canalOverride || conversaSelecionada.tipo_conexao;
 
-  // Conexão amarrada à conversa (multi-D-API). Priorizamos o connection_id
-  // gravado pela última mensagem recebida; se ainda não houver (conversas antigas
-  // ou recém-recebidas antes da atualização do cache), tentamos casar pela
-  // instancia (session_id) que o webhook também atualiza a cada inbound.
-  // Só caímos no fallback (primeira D-API ativa) se nada casar.
+  // Conexão amarrada à conversa (multi-D-API): connection_id gravado pela última
+  // mensagem recebida ou, na falta dele, o casamento pela instância (session_id).
+  // A instância da conversa manda. O canal padrão do atendente só é usado
+  // quando a conversa ainda não tem canal definido.
   const conexaoAtivaConversa =
-    conexoesAtivas.find(c => c.id === conversaSelecionada.connection_id && c.provider_type === 'dapi') ||
-    conexoesAtivas.find(c => c.session_id && c.session_id === conversaSelecionada.instancia && c.provider_type === 'dapi') ||
-    conexaoDapiAtiva;
+    conexaoDaConversa(conexoesAtivas, conversaSelecionada) ||
+    (!conversaSelecionada.connection_id && !conversaSelecionada.instancia ? conexaoDapiPadrao(conexoesAtivas) : null);
+  const nomeCanalConversa = conexaoAtivaConversa?.nome || conexaoAtivaConversa?.session_id || conversaSelecionada.instancia || 'WhatsApp';
 
   // A "Oficial" é o Cloud API D-API (session_id começa com "cloud" ou nome
   // contém "oficial"). Usamos verde para diferenciar da instância comum
@@ -333,15 +340,15 @@ export default function ChatHeader({
                   <span className="w-1.5 h-1.5 rounded-full bg-white opacity-90 inline-block" />
                   Instagram
                 </span>
-              ) : ehDapi && conexaoDapiAtiva ? (
+              ) : ehDapi ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
-                      title={`Respondendo via D-API - ${conexaoAtivaConversa?.nome || conexaoAtivaConversa?.session_id || ''}${ehDapiOficial ? ' (Oficial)' : ' (Padrão)'} — clique para trocar`}
+                      title={`Respondendo via ${nomeCanalConversa}${ehDapiOficial ? ' (Oficial)' : ''} — clique para trocar`}
                       className={`inline-flex items-center gap-1 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm cursor-pointer transition-all hover:scale-105 hover:opacity-80 active:scale-95 ${ehDapiOficial ? 'bg-green-500' : 'bg-cyan-600'}`}
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-white opacity-90 inline-block" />
-                      {ehDapiOficial ? 'API Oficial' : `API - ${(conexaoAtivaConversa?.nome || conexaoAtivaConversa?.session_id || 'D-API').replace('Douglas | ', '')}`}
+                      {ehDapiOficial ? 'API Oficial' : `API - ${nomeCanalConversa.replace('Douglas | ', '')}`}
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" side="bottom" className="z-[200]">
@@ -399,11 +406,11 @@ export default function ChatHeader({
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
-                      title="Selecione uma API permitida para responder"
-                      className="inline-flex items-center gap-1 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm cursor-pointer transition-all hover:scale-105 hover:opacity-80 active:scale-95 bg-blue-500"
+                      title={`Respondendo via ${nomeCanalConversa} — clique para trocar`}
+                      className="inline-flex items-center gap-1 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-sm cursor-pointer transition-all hover:scale-105 hover:opacity-80 active:scale-95 bg-cyan-600"
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-white opacity-90 inline-block" />
-                      Selecionar API
+                      {`API - ${nomeCanalConversa.replace('Douglas | ', '')}`}
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start" side="bottom" className="z-[200]">

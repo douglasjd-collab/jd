@@ -1556,10 +1556,9 @@ export default function BatePapo() {
           falhas++;
         }
       }
-      // Atualizar cache de mensagens do destino
       queryClient.invalidateQueries({ queryKey: ['mensagens-whatsapp', destino.id] });
     }
-
+    const alvo = destinos[0]; if (alvo) { selecionarConversa(conversasRef.current?.find(c => c.id === alvo.id) || alvo, false); refetchConversas?.(); }
     cancelarEncaminhar();
     if (falhas > 0) {
       toast.message(`Encaminhamento: ${sucessos}/${total} enviadas (${falhas} falha(s))`);

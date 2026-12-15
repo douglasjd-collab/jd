@@ -102,11 +102,30 @@ export default async function (req: Request): Promise<Response> {
       const acesso = await carregarAcessoWhatsapp({ db, user, empresaId });
       const conexoes = await db.WhatsappConnection.filter({ empresa_id: empresaId, is_active: true }, '-created_date', 100);
       const autorizadas = conexoes.filter((c: any) => acesso.irrestrito || acesso.conexoesPermitidas.includes(c.id));
+      // Canal padrão do atendente: é por ele que o CRM inicia/retoma conversas
+      // quando a conversa ainda não tem canal definido. Nunca troca a instância
+      // de uma conversa já vinculada.
+      const permissoes = await db.PermissaoWhatsappColaborador.filter(
+        { empresa_id: empresaId, colaborador_user_id: user.id, ativo: true },
+        '-updated_date',
+        200
+      ).catch(() => []);
+      const padraoPorConexao: Record<string, boolean> = {};
+      for (const p of permissoes as any[]) {
+        if (p?.connection_id && p.responsavel_padrao) padraoPorConexao[p.connection_id] = true;
+      }
       return Response.json({
         irrestrito: acesso.irrestrito,
         mapa: acesso.mapa,
         conexoes_permitidas: acesso.conexoesPermitidas,
-        conexoes: autorizadas.map((c: any) => ({ id: c.id, nome: c.nome || c.session_id, provider_type: c.provider_type, session_id: c.session_id, status: c.status })),
+        conexoes: autorizadas.map((c: any) => ({
+          id: c.id,
+          nome: c.nome || c.session_id,
+          provider_type: c.provider_type,
+          session_id: c.session_id,
+          status: c.status,
+          responsavel_padrao: !!padraoPorConexao[c.id],
+        })),
       });
     }
 

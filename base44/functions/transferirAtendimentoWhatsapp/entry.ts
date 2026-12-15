@@ -55,8 +55,37 @@ export default async function (req: Request): Promise<Response> {
       return Response.json({ error: 'Não foi possível validar o acesso do colaborador ao WhatsApp' }, { status: 503 });
     }
     const nivelDestino = nivelNaConexao(acessoDestino, conversa.connection_id);
+
+    // Mesma instância: a conversa continua exatamente como está. Destino sem
+    // acesso à conexão atual: a conversa passa a usar a instância liberada para
+    // ele, mantendo todo o histórico. O vínculo é automático — nunca há escolha
+    // manual de API no Bate-papo.
+    let dadosCanalDestino: Record<string, any> = {};
+    let conexaoAdotada = conversa.connection_id || null;
     if (nivelDestino === 'sem_acesso') {
-      return Response.json({ error: 'O colaborador não tem acesso a esta conexão de WhatsApp' }, { status: 400 });
+      const ativas = await db.WhatsappConnection.filter(
+        { empresa_id: conversa.empresa_id, provider_type: 'dapi', is_active: true }, '-created_date', 100);
+      const permitidas = acessoDestino.irrestrito
+        ? ativas
+        : ativas.filter((c: any) => acessoDestino.conexoesPermitidas.includes(c.id));
+      const padroes = await db.PermissaoWhatsappColaborador.filter(
+        { empresa_id: conversa.empresa_id, colaborador_user_id: destino.user_id, ativo: true, responsavel_padrao: true },
+        '-updated_date', 20
+      ).catch(() => []);
+      const padraoIds = new Set((padroes as any[]).map((p) => p.connection_id));
+      const conexao = permitidas.find((c: any) => padraoIds.has(c.id)) || permitidas[0] || null;
+      if (!conexao) {
+        return Response.json({ error: 'O colaborador não tem nenhum canal de WhatsApp liberado' }, { status: 400 });
+      }
+      dadosCanalDestino = {
+        connection_id: conexao.id,
+        instancia: conexao.session_id,
+        provider: 'dapi',
+        tipo_conexao: 'dapi',
+        canal_origem: 'dapi',
+        locked_provider: true,
+      };
+      conexaoAdotada = conexao.id;
     }
 
     const autor = await db.Colaborador.filter({ user_id: user.id }, '-created_date', 5).catch(() => []);
@@ -86,6 +115,7 @@ export default async function (req: Request): Promise<Response> {
       destino_colaborador_id: destino.id,
       destino_user_id: destino.user_id,
       destino_nome: destino.nome || '',
+      destino_connection_id: conexaoAdotada,
     };
     const historico = jsonArray(conversa.transferencias_json);
     historico.push(registro);
@@ -105,6 +135,7 @@ export default async function (req: Request): Promise<Response> {
       status: 'ativa',
       acesso_pontual_user_ids_json: JSON.stringify([...pontual]),
       transferencias_json: JSON.stringify(historico.slice(-100)),
+      ...dadosCanalDestino,
     };
 
     const atualizada = await db.ConversaWhatsapp.update(conversa.id, dadosTransferencia);
@@ -114,6 +145,7 @@ export default async function (req: Request): Promise<Response> {
       conversa: { ...dadosTransferencia, id: conversa.id, status: atualizada?.status ?? dadosTransferencia.status },
       responsavel_anterior: conversa.responsavel_nome || null,
       conexao_preservada: conversa.connection_id || null,
+      conexao_destino: conexaoAdotada,
       nivel_destino: nivelDestino,
     });
   } catch (error: any) {

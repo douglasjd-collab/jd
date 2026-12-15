@@ -15,9 +15,27 @@ export async function conexoesAutorizadas(empresaId) {
     .map((c) => ({ ...c, is_active: true }));
 }
 
-// Canal D-API autorizado do usuário — é por ele que o CRM inicia conversas.
+// Canal D-API padrão do usuário — é por ele que o CRM inicia conversas novas.
+// Prioriza o canal marcado como responsável padrão do colaborador.
 export function conexaoDapiPadrao(conexoes) {
-  return (conexoes || []).find((c) => c.provider_type === 'dapi') || null;
+  const dapi = (conexoes || []).filter((c) => c.provider_type === 'dapi');
+  return dapi.find((c) => c.responsavel_padrao) || dapi[0] || null;
+}
+
+// Conexão da própria conversa: o connection_id gravado manda; sem ele, casamos
+// pela instância (session_id) que o webhook também registra. Uma conversa já
+// vinculada NUNCA é movida para outro canal automaticamente.
+export function conexaoDaConversa(conexoes, conversa) {
+  const lista = conexoes || [];
+  if (!conversa) return null;
+  if (conversa.connection_id) {
+    const porId = lista.find((c) => c.id === conversa.connection_id);
+    if (porId) return porId;
+  }
+  if (conversa.instancia) {
+    return lista.find((c) => c.session_id && c.session_id === conversa.instancia) || null;
+  }
+  return null;
 }
 
 export function dadosCanalDaConexao(conexao) {
