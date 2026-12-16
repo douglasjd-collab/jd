@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import { base44 } from '@/api/base44Client';
 import { Button } from '@/components/ui/button';
+import { podeReusarFicha } from './useAtualizacaoFichaLead';
 
 const statusFicha = (erro) => Number(erro?.response?.status ?? erro?.status ?? 0);
 const erroFicha = (erro) => statusFicha(erro) === 429
@@ -58,28 +59,38 @@ function ListaProdutos({ titulo, itens, vazio }) {
   );
 }
 
-export default function FichaLeadBatePapo({ conversaId }) {
+export default function FichaLeadBatePapo({ conversaId, connectionId, empresaId, user }) {
+  const queryClient = useQueryClient();
+  const cachePermitido = podeReusarFicha(user, empresaId, connectionId);
+  const tempoMemoria = cachePermitido ? 10 * 60 * 1000 : 0;
+  const tempoAtual = cachePermitido ? 2 * 60 * 1000 : 0;
   const [clienteId, setClienteId] = useState('');
   const [cpf, setCpf] = useState('');
   const [revelando, setRevelando] = useState(false);
   const { data, isPending, isError, isFetching, error, refetch } = useQuery({
-    queryKey: ['ficha-lead-bate-papo', conversaId, clienteId],
-    enabled: !!conversaId,
-    gcTime: 0,
+    queryKey: ['ficha-lead-bate-papo', user?.id, empresaId, conversaId, clienteId],
+    enabled: !!conversaId && !!user?.id && !!empresaId,
+    gcTime: tempoMemoria,
+    staleTime: query => query.state.data?.cliente ? tempoAtual : 0,
+    refetchOnReconnect: 'always',
     refetchOnWindowFocus: false,
     retry: podeRepetir,
     retryDelay: aguardarRepeticao,
     queryFn: () => consultarLead(conversaId, clienteId, 'resumo_cadastro'),
   });
   const clienteResolvido = !isError && data?.cliente?.id;
+  const chaveProdutos = ['produtos-lead-bate-papo', user?.id, empresaId, conversaId, clienteResolvido];
   const consultaProdutos = useQuery({
-    queryKey: ['produtos-lead-bate-papo', conversaId, clienteResolvido],
+    queryKey: chaveProdutos,
     enabled: !!clienteResolvido,
-    gcTime: 0,
+    gcTime: tempoMemoria,
+    staleTime: query => query.state.data?.consulta_parcial ? 0 : tempoAtual,
+    refetchOnReconnect: 'always',
     refetchOnWindowFocus: false,
     retry: podeRepetir,
     retryDelay: aguardarRepeticao,
-    queryFn: () => consultarLead(conversaId, clienteResolvido, 'produtos'),
+    queryFn: () => consultarLead(conversaId, clienteResolvido,
+      queryClient.getQueryState(chaveProdutos)?.isInvalidated ? 'atualizar_produtos' : 'produtos'),
   });
 
   if (isPending) return <p role="status" className="text-xs text-slate-500">Carregando ficha do cliente…</p>;

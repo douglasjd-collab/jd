@@ -79,6 +79,7 @@ import AcompanhamentoConversa from '@/components/chat/AcompanhamentoConversa';
 import { useOportunidadesConversa } from '@/hooks/useOportunidadesConversa';
 import FunilInfoPanel from '@/components/chat/FunilInfoPanel';
 import PainelInfoLead from '@/components/chat/PainelInfoLead';
+import useAtualizacaoFichaLead from '@/components/chat/useAtualizacaoFichaLead';
 import BatePapoMenu from '@/components/chat/BatePapoMenu'; import PermissoesWhatsappModal from '@/components/chat/PermissoesWhatsappModal'; import { carregarMensagensConversa, usuarioRestritoWhatsapp } from '@/components/chat/historicoAutorizado';
 import AgendarMensagemModal from '@/components/chat/AgendarMensagemModal';
 import MensagensAgendadasModal from '@/components/chat/MensagensAgendadasModal';
@@ -110,6 +111,7 @@ export default function BatePapo() {
   const location = useLocation();
   const [user, setUser] = useState(null);
   const [empresaId, setEmpresaId] = useState(null);
+  useAtualizacaoFichaLead(empresaId, user?.id);
   const [conversaSelecionada, setConversaSelecionada] = useState(null);
   const manterListaAposFinalizacaoRef = useRef(false);
 
@@ -2498,6 +2500,8 @@ export default function BatePapo() {
                   {infoLeadAberto && !coachIAOpen && (
                     <PainelInfoLead
                       conversaSelecionada={conversaSelecionada}
+                      empresaId={empresaId}
+                      user={user}
                       contatosWhatsapp={contatosWhatsapp}
                       setContatosWhatsapp={setContatosWhatsapp}
                       tagsDB={tagsDB}

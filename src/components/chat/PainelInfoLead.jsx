@@ -12,6 +12,8 @@ import { cn } from '@/lib/utils';
 
 export default function PainelInfoLead({
   conversaSelecionada,
+  empresaId,
+  user,
   contatosWhatsapp,
   setContatosWhatsapp,
   tagsDB,
@@ -88,7 +90,13 @@ export default function PainelInfoLead({
           </div>
 
           <Separator />
-          <FichaLeadBatePapo key={conversaSelecionada.id} conversaId={conversaSelecionada.id} />
+          <FichaLeadBatePapo
+            key={conversaSelecionada.id}
+            conversaId={conversaSelecionada.id}
+            connectionId={conversaSelecionada.connection_id}
+            empresaId={empresaId}
+            user={user}
+          />
           <Separator />
           <FunilInfoPanel oportunidade={oportunidadeAtual} onMoverClick={() => setFunilModalOpen(true)} />
           <Separator />
