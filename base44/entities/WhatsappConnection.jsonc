@@ -32,11 +32,25 @@
     },
     "api_key_encrypted": {
       "type": "string",
-      "description": "API Key criptografada"
+      "description": "API Key criptografada",
+      "rls": {
+        "read": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      }
     },
     "token_encrypted": {
       "type": "string",
-      "description": "Token criptografado (Meta)"
+      "description": "Token criptografado (Meta)",
+      "rls": {
+        "read": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      }
     },
     "session_id": {
       "type": "string",
@@ -117,7 +131,14 @@
     },
     "config_json": {
       "type": "string",
-      "description": "Configura\u00e7\u00f5es espec\u00edficas do provedor em JSON"
+      "description": "Configura\u00e7\u00f5es espec\u00edficas do provedor em JSON",
+      "rls": {
+        "read": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      }
     }
   },
   "required": [

@@ -530,13 +530,14 @@ async function processarMensagemRecebida(base44, connection, data) {
     // Buscar conversa existente
     let conversas = await base44.entities.ConversaWhatsapp.filter({
       empresa_id: empresaId,
+      connection_id: connection.id,
       cliente_telefone: telefone
-    }, '-created_date', 1);
+    }, '-created_date', 30);
 
     let conversa;
 
     if (conversas && conversas.length > 0) {
-      conversa = conversas[0];
+      conversa = conversas.find(c => c.transferencia_ativa_user_id) || conversas[0];
 
       // Canal de ENVIO travado manualmente pelo usuário (seletor do chat) — não sobrescrever.
       const canalTravadoDapi = conversa.locked_provider === true;
@@ -697,6 +698,7 @@ async function processarMensagemEnviadaPeloCelular(base44, connection, data, tel
         canal_origem: 'dapi',
         tipo_conexao: 'usuario',
         instancia: connection.session_id,
+        connection_id: connection.id,
         status: 'ativa',
         ultima_mensagem: '',
         data_ultima_mensagem: timestamp,

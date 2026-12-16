@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.23';
+import { carregarConversaAutorizada } from '../../shared/acessoWhatsappShared.ts';
 
 /**
  * Importa o histórico de mensagens da Evolution para uma conversa específica.
@@ -15,10 +16,12 @@ Deno.serve(async (req) => {
       return Response.json({ error: 'conversa_id e empresa_id obrigatórios' }, { status: 400 });
     }
 
-    // Buscar dados da conversa
-    const conversas = await base44.asServiceRole.entities.ConversaWhatsapp.filter({ id: conversa_id });
-    const conversa = conversas?.[0];
-    if (!conversa) return Response.json({ error: 'Conversa não encontrada' }, { status: 404 });
+    const acesso = await carregarConversaAutorizada({ base44, user, conversaId: conversa_id });
+    if ('erro' in acesso) return Response.json({ error: acesso.erro }, { status: acesso.status });
+    const conversa = acesso.conversa;
+    if (conversa.empresa_id !== empresa_id || conversa.provider === 'dapi' || conversa.transferencia_ativa_user_id) {
+      return Response.json({ error: 'A importação é exclusiva de conversas da Evolution' }, { status: 400 });
+    }
 
     const telefone = (conversa.cliente_telefone || '').replace(/\D/g, '');
     if (!telefone) return Response.json({ error: 'Conversa sem telefone' }, { status: 400 });

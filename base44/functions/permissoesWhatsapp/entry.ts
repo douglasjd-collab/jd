@@ -262,6 +262,7 @@ async function sincronizarMapaUsuario(db: any, empresaId: string, userId: string
     whatsapp_permissoes_json: restrito ? JSON.stringify(mapa) : '{}',
     whatsapp_restrito: restrito,
     whatsapp_transferencias_restrito: temAcessoParcial,
+    whatsapp_empresa_escopo: empresaId,
     whatsapp_conexoes_todas: Object.keys(mapa).filter(id => mapa[id] === 'todas'),
     whatsapp_conexoes_transferidas: Object.keys(mapa).filter(id => mapa[id] === 'transferidas'),
     whatsapp_conexoes_atribuidas: Object.keys(mapa).filter(id => mapa[id] === 'atribuidas'),

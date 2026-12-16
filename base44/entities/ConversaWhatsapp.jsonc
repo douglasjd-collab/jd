@@ -318,7 +318,7 @@
         {
           "$and": [
             {
-              "data.empresa_id": "{{user.data.empresa_id}}"
+              "data.empresa_id": "{{user.data.whatsapp_empresa_escopo}}"
             },
             {
               "$or": [

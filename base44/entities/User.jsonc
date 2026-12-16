@@ -185,6 +185,16 @@
           }
         }
       }
+    },
+    "whatsapp_empresa_escopo": {
+      "type": "string",
+      "rls": {
+        "update": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      }
     }
   },
   "required": [
