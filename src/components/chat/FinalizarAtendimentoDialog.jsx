@@ -164,10 +164,8 @@ export default function FinalizarAtendimentoDialog({
       await base44.entities.ConversaWhatsapp.update(idAlvo, {
         status: 'encerrada',
         ia_atendendo: false,
-        responsavel_id: null,
-        responsavel_nome: null,
-        responsavel_expira_em: null,
-        
+        ...((alvo.transferencia_ativa || alvo.transferencia_ativa_user_id)
+          ? {} : { responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null }),
         atendimento_prioritario: false,
         prioritario_removido_por_id: finalizadoPorId,
         prioritario_removido_por_nome: finalizadoPorNome,
@@ -179,7 +177,7 @@ export default function FinalizarAtendimentoDialog({
       const encerramento = {
         status: 'encerrada', ia_atendendo: false,
         responsavel_id: null, responsavel_nome: null,
-        responsavel_expira_em: null, 
+        responsavel_expira_em: null,
         atendimento_prioritario: false,
       };
       queryClient.setQueriesData({ queryKey: ['conversas-whatsapp', empresaId] }, (lista) =>

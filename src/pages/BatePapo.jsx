@@ -228,7 +228,7 @@ export default function BatePapo() {
           telefoneLimpo.slice(-11),  // Apenas 11 últimos dígitos
           '55' + telefoneLimpo.slice(-11),  // Com 55
         ]);
-        
+
         // Se começar com 55, adicionar variações
         if (telefoneLimpo.startsWith('55') && telefoneLimpo.length === 13) {
           variacoes.add(telefoneLimpo.slice(2));  // Sem 55
@@ -493,7 +493,7 @@ export default function BatePapo() {
           },
           {
             $set: { status: 'encerrada', atendimento_prioritario: false },
-            $unset: { responsavel_id: '', responsavel_nome: '', responsavel_user_id: '', responsavel_expira_em: '' },
+
           }
         );
         hasMore = !!resp?.has_more;
@@ -521,7 +521,7 @@ export default function BatePapo() {
           data.conversa.atendimento_transferido_para_id !== colaborador.id || data.conversa.status !== 'ativa') {
         throw new Error(data?.error || 'O CRM não confirmou a transferência.');
       }
-      atualizacao = data.conversa;
+      atualizacao = { ...data.conversa, transferencia_ativa: Boolean(data.conversa.transferencia_ativa_user_id) };
     } catch (e) {
       toast.error('Erro ao transferir: ' + (e?.response?.data?.error || e.message));
       throw e;
@@ -604,14 +604,14 @@ export default function BatePapo() {
     setSincronizando(true);
     try {
       toast.message('🔄 Sincronizando histórico de TODAS as conversas (paralelo)...', { duration: 60000 });
-      
+
       const resp = await base44.functions.invoke('sincronizarHistoricoAgressivo', {
         empresa_id: empresaId
       });
 
       if (resp?.data?.ok) {
         toast.success(`✅ ${resp.data.mensagem}`);
-        
+
         // Refetch conversas e invalidar todas as mensagens
         refetchConversas();
         conversas.forEach(c => {
@@ -651,8 +651,8 @@ export default function BatePapo() {
         setEmpresas(todasEmpresas);
 
         // Identificar a empresa própria do super_admin estritamente pelo email
-        const empDoAdmin = todasEmpresas.find(e => 
-          e.email === me.email || 
+        const empDoAdmin = todasEmpresas.find(e =>
+          e.email === me.email ||
           e.email_admin === me.email
         );
         if (empDoAdmin) {
@@ -674,11 +674,11 @@ export default function BatePapo() {
       }
 
       // 2. Buscar Colaborador ativo
-      const colabs = await base44.entities.Colaborador.filter({ 
-        user_id: me.id, 
-        status: 'ativo' 
+      const colabs = await base44.entities.Colaborador.filter({
+        user_id: me.id,
+        status: 'ativo'
       }, '-created_date', 1);
-      
+
       if (colabs && colabs.length > 0 && colabs[0].empresa_id) {
         console.log(`✅ Colaborador encontrado, empresa: ${colabs[0].empresa_id}`);
         setEmpresaId(colabs[0].empresa_id);
@@ -764,7 +764,7 @@ export default function BatePapo() {
       console.log(`📞 Buscando conversas para empresa: ${empresaId}`);
       const resp = await base44.functions.invoke('buscarConversasComContatos', { empresa_id: empresaId, limit: limiteConversas });
       const data = resp?.data?.conversas || [];
-      
+
       // Atualizar cache de contatos — incluir foto_url da conversa como fallback
       const novoCache = {};
       data.forEach(conversa => {
@@ -960,7 +960,7 @@ export default function BatePapo() {
       const conversaIdUrl = urlParams.get('conversa_id');
       const mensagemInicialUrl = urlParams.get('mensagem_inicial');
       const conversaPorUrl = conversaIdUrl ? conversas.find(c => c.id === conversaIdUrl) : null;
-      
+
       const ultimaId = localStorage.getItem('ultimaConversaId');
       const ultimaConversa = ultimaId ? conversas.find(c => c.id === ultimaId) : null;
       // No mobile, não abrir chat automaticamente (usuário deve clicar)
@@ -975,7 +975,7 @@ export default function BatePapo() {
         setScriptCoach(mensagemInicialUrl);
         setTimeout(() => setScriptCoach(null), 500);
       }
-      
+
       // Se veio por URL mas conversa ainda não está na lista, aguardar refetch
       if (conversaIdUrl && !conversaPorUrl) {
         refetchConversas().then(() => {});
@@ -1282,19 +1282,19 @@ export default function BatePapo() {
       const queryKey = ['mensagens-whatsapp', conversaSelecionadaId];
       queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData(queryKey);
-      
+
       let tipoConteudo = 'texto';
       let textoExibicao = texto;
-      
+
       if (arquivo) {
         if (arquivo.tipo?.includes('image')) tipoConteudo = 'imagem';
         else if (arquivo.tipo?.includes('audio')) tipoConteudo = 'audio';
         else if (arquivo.tipo?.includes('video')) tipoConteudo = 'video';
         else if (arquivo.tipo?.includes('pdf')) tipoConteudo = 'pdf';
-        
+
         textoExibicao = texto || arquivo.nome || 'Arquivo';
       }
-      
+
       queryClient.setQueryData(queryKey, (old = []) => [
         ...old,
         {
@@ -2308,6 +2308,23 @@ export default function BatePapo() {
                 queryClient={queryClient}
                 setConversaSelecionada={setConversaSelecionada}
                 onConversaFinalizada={voltarParaListaAposFinalizacao}
+                onDevolverAtendimento={async () => {
+                  const alvo = conversaSelecionada;
+                  if (!alvo?.id) return;
+                  try {
+                    const { data } = await base44.functions.invoke('transferirAtendimentoWhatsapp', {
+                      acao: 'devolver', conversa_id: alvo.id,
+                    });
+                    if (!data?.success) throw new Error(data?.error || 'Devolução não confirmada');
+                    voltarParaListaAposFinalizacao(alvo.id);
+                    queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', empresaId] });
+                    queryClient.invalidateQueries({ queryKey: ['busca-conversas-global', empresaId] });
+                    queryClient.invalidateQueries({ queryKey: ['contadores-bate-papo', empresaId] });
+                    toast.success('Atendimento devolvido');
+                  } catch (erro) {
+                    toast.error(erro?.response?.data?.error || erro.message);
+                  }
+                }}
                 onAgendarMensagem={setAgendarMensagemModal}
                 setFunilModalOpen={setFunilModalOpen}
                 oportunidadeAtual={oportunidadeAtual}
@@ -2354,7 +2371,7 @@ export default function BatePapo() {
 
         {/* Mobile Bottom Navigation - apenas na lista de conversas (não quando conversa estiver aberta) */}
         {!conversaSelecionada && (
-          <MobileBottomNav 
+          <MobileBottomNav
             filtroStatus={filtroStatus}
             setFiltroStatus={setFiltroStatus}
             contadores={contadores}

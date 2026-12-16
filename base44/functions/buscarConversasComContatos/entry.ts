@@ -51,7 +51,6 @@ Deno.serve(async (req) => {
       entidade.filter({ empresa_id: empresaId }, '-data_ultima_mensagem', limiteBusca),
       entidade.filter({
         empresa_id: empresaId,
-        status: 'ativa',
         atendimento_transferido_para_id: { $exists: true, $nin: [null, ''] },
       }, '-data_ultima_mensagem', 10000),
     ]);
@@ -65,7 +64,7 @@ Deno.serve(async (req) => {
     // Filtrar grupos bloqueados
     const conversasValidas = visiveis.filter(c => {
       // Se é grupo e está bloqueado, descartar
-      const isGrupo = (c.cliente_telefone || '').includes('@g.us') || 
+      const isGrupo = (c.cliente_telefone || '').includes('@g.us') ||
                       (c.whatsapp_id || '').includes('@g.us') ||
                       (c.cliente_telefone || '').includes('@broadcast') ||
                       (c.whatsapp_id || '').includes('@broadcast');
@@ -201,6 +200,7 @@ Deno.serve(async (req) => {
         usuario_responsavel_nome: conversa.usuario_responsavel_nome || null,
         usuario_responsavel_user_id: conversa.usuario_responsavel_user_id || null,
         atendimento_transferido_para_id: conversa.atendimento_transferido_para_id || null,
+        transferencia_ativa: Boolean(conversa.transferencia_ativa_user_id),
         tipo_conexao: conversa.tipo_conexao || null,
         canal_origem: conversa.canal_origem || null,
         provider: conversa.provider || null,

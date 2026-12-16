@@ -10,9 +10,9 @@ import { metadadosMidiaDapi } from '../../shared/nomeMidiaShared.ts';
 
 /**
  * Webhook D-API - Recebe eventos de conexão em tempo real
- * 
+ *
  * Endpoint: POST /functions/receberWebhookDapi
- * 
+ *
  * Eventos suportados:
  * - connection.status - Mudança de status da conexão
  * - connection.qrcode - QR Code gerado/atualizado
@@ -27,7 +27,7 @@ import { metadadosMidiaDapi } from '../../shared/nomeMidiaShared.ts';
  * - contacts.update - Contato atualizado
  * - chats.upsert - Chat criado
  * - chats.update - Chat atualizado
- * 
+ *
  * Estrutura do webhook:
  * {
  *   "event": "connection.status",
@@ -43,7 +43,7 @@ export default async function(req) {
     // Não requer autenticação de usuário - é um webhook público
     const client = createClientFromRequest(req);
     const base44 = { entities: client.asServiceRole.entities, asServiceRole: client.asServiceRole };
-    
+
     const payload = await req.json().catch(() => ({}));
 
     // Log bruto do payload removido — não persistir corpo do webhook em logs.
@@ -58,7 +58,7 @@ export default async function(req) {
         received: payload
       }, { status: 200 });
     }
-    
+
     console.log('📥 Webhook D-API recebido:', {
       event,
       sessionId,
@@ -66,40 +66,40 @@ export default async function(req) {
       traceId,
       dataType: typeof data
     });
-    
+
     // Buscar conexão pelo session_id
-    const connections = await base44.entities.WhatsappConnection.filter({ 
-      session_id: sessionId 
+    const connections = await base44.entities.WhatsappConnection.filter({
+      session_id: sessionId
     });
-    
+
     if (!connections || connections.length === 0) {
       console.log('⚠️ Conexão não encontrada para session_id:', sessionId);
-      return Response.json({ 
-        success: false, 
-        error: 'Connection not found' 
+      return Response.json({
+        success: false,
+        error: 'Connection not found'
       }, { status: 404 });
     }
-    
+
     const connection = connections[0];
 
     // Mapear status do evento para status do CRM
     const mapStatus = (rawStatus) => {
       const statusLower = (rawStatus || '').toLowerCase();
-      
+
       if (statusLower === 'connected') return 'conectado';
       if (statusLower === 'connecting') return 'reiniciando';
       if (statusLower === 'disconnected') return 'desconectado';
       if (['qr', 'waiting_qr', 'pending'].includes(statusLower)) return 'aguardando_qr';
       if (['error', 'failed'].includes(statusLower)) return 'erro_recebimento';
-      
+
       return 'desconectado';
     };
-    
+
     // Atualizar dados da conexão baseado no evento
     const updates = {
       last_health_check_at: new Date().toISOString()
     };
-    
+
     // Processar diferentes tipos de evento
     switch (event) {
       case 'connection.status':
@@ -107,28 +107,28 @@ export default async function(req) {
         if (data.status) {
           updates.status = mapStatus(data.status);
         }
-        
+
         // Telefone: authData.phone (oficial D-API) ou phone/phoneNumber
         const phone = data.authData?.phone || data.phone || data.phoneNumber;
         if (phone) {
           updates.phone_number = phone;
         }
-        
+
         if (data.profileName || data.profile_name) {
           updates.profile_name = data.profileName || data.profile_name;
         }
-        
+
         if (data.connectedAt || data.connected_at) {
           updates.last_success_at = data.connectedAt || data.connected_at;
         }
-        
+
         console.log('✅ Status atualizado:', updates.status, 'Phone:', phone);
         break;
-        
+
       case 'connection.qrcode':
         // QR Code gerado/atualizado
         updates.status = 'aguardando_qr';
-        
+
         if (data.qrCode || data.qr_code) {
           updates.config_json = JSON.stringify({
             ...JSON.parse(connection.config_json || '{}'),
@@ -136,29 +136,29 @@ export default async function(req) {
             lastQrCodeAt: timestamp
           });
         }
-        
+
         console.log('✅ QR Code atualizado');
         break;
-        
+
       case 'logged_out':
         // Sessão deslogada
         updates.status = 'desconectado';
         updates.last_error_at = new Date().toISOString();
         updates.last_error_message = 'Sessão deslogada';
-        
+
         console.log('✅ Sessão deslogada');
         break;
-        
+
       case 'messages.received':
         console.log('📨 Evento messages.received:', JSON.stringify(data, null, 2));
         await processarMensagemRecebida(base44, connection, data);
         break;
-        
+
       case 'messages.sent':
         console.log('📤 Mensagem enviada (confirmação):', data);
         await processarConfirmacaoEnvio(base44, connection, data);
         break;
-        
+
       case 'messages.update':
       case 'message.update': {
         const items = Array.isArray(data) ? data : (Array.isArray(data?.messages) ? data.messages : [data]);
@@ -179,7 +179,7 @@ export default async function(req) {
       case 'message.delivered':
         await atualizarStatusMensagem(base44, connection, data, 'entregue');
         break;
-        
+
       case 'messages.read':
       case 'message.read':
         await atualizarStatusMensagem(base44, connection, data, 'lida');
@@ -204,7 +204,7 @@ export default async function(req) {
       default:
         console.log('ℹ️ Evento não tratado:', event, JSON.stringify(data, null, 2));
     }
-    
+
     // Salvar log do webhook — apenas metadados seguros ( sem corpo bruto do payload,
     // que pode conter telefones e conteúdo de mensagem ).
     await base44.entities.WhatsappConnectionLog.create({
@@ -217,28 +217,28 @@ export default async function(req) {
       response_time_ms: 0,
       created_at: new Date().toISOString()
     });
-    
+
     // Atualizar conexão no banco
     if (Object.keys(updates).length > 0) {
       await base44.entities.WhatsappConnection.update(connection.id, updates);
     }
-    
+
     console.log('✅ Webhook processado com sucesso');
-    
-    return Response.json({ 
-      success: true, 
+
+    return Response.json({
+      success: true,
       message: 'Webhook processed',
       connectionId: connection.id,
       sessionId
     });
-    
+
   } catch (error) {
     console.error('❌ Erro ao processar webhook D-API:', error);
-    
+
     // Não retornar erro 500 para evitar retentativas desnecessárias
-    return Response.json({ 
-      success: false, 
-      error: error.message 
+    return Response.json({
+      success: false,
+      error: error.message
     }, { status: 200 });
   }
 }
@@ -568,11 +568,13 @@ async function processarMensagemRecebida(base44, connection, data) {
       } else if (conversa.status === 'encerrada') {
         // Conversa finalizada e cliente mandou mensagem: reabrir e colocar em "Esperando"
         atualizarConversa.status = 'ativa';
-        atualizarConversa.responsavel_id = null;
-        atualizarConversa.responsavel_nome = null;
-        atualizarConversa.responsavel_user_id = null;
-        atualizarConversa.responsavel_expira_em = null;
-        Object.assign(atualizarConversa, camposReaberturaIA(conversa, connection, data?.timestamp));
+        if (!conversa.transferencia_ativa_user_id) {
+          atualizarConversa.responsavel_id = null;
+          atualizarConversa.responsavel_nome = null;
+          atualizarConversa.responsavel_user_id = null;
+          atualizarConversa.responsavel_expira_em = null;
+          Object.assign(atualizarConversa, camposReaberturaIA(conversa, connection, data?.timestamp));
+        }
       }
 
       await base44.entities.ConversaWhatsapp.update(conversa.id, atualizarConversa);

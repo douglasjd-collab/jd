@@ -74,6 +74,12 @@ export default async function (req: Request): Promise<Response> {
         return Response.json({ error: 'A conversa não tem transferência ativa' }, { status: 409 });
       }
       const origem = conversa.transferencia_origem || {};
+      const registro = {
+        tipo: 'devolucao', autor_id: user.id, data: new Date().toISOString(),
+        origem_connection_id: conversa.connection_id, destino_connection_id: conversa.connection_id,
+        origem_responsavel_id: conversa.atendimento_transferido_para_id,
+        destino_colaborador_id: origem.colaborador_id || null, destino_user_id: origem.user_id || null,
+      };
       const dados = {
         responsavel_id: origem.colaborador_id || null,
         responsavel_nome: origem.nome || null,
@@ -86,6 +92,7 @@ export default async function (req: Request): Promise<Response> {
         transferencia_ativa_user_id: '',
         transferencia_origem: null,
         acesso_pontual_user_ids_json: '[]',
+        transferencias_json: JSON.stringify([...jsonArray(conversa.transferencias_json), registro].slice(-100)),
       };
       await db.ConversaWhatsapp.update(conversa.id, dados);
       return Response.json({ success: true, conversa: { id: conversa.id, ...dados } });
@@ -120,6 +127,13 @@ export default async function (req: Request): Promise<Response> {
       }, { status: 403 });
     }
     const conexaoAdotada = conversa.connection_id;
+    const conexao = await db.WhatsappConnection.get(conexaoAdotada).catch(() => null);
+    if (!conexao?.is_active || conexao.empresa_id !== conversa.empresa_id || conexao.provider_type !== 'dapi') {
+      return Response.json({ error: 'A conexão D-API de origem precisa estar ativa para transferir' }, { status: 409 });
+    }
+    if (conversa.transferencia_ativa_user_id === destino.user_id) {
+      return Response.json({ success: true, conversa, nivel_destino: nivelDestino, conexao_destino: conexaoAdotada });
+    }
 
     const autor = await db.Colaborador.filter({ user_id: user.id }, '-created_date', 5).catch(() => []);
     const autorColaborador = autor.find((c: any) => c.empresa_id === conversa.empresa_id) || null;
@@ -162,6 +176,11 @@ export default async function (req: Request): Promise<Response> {
       responsavel_expira_em: null,
       atendimento_transferido_para_id: destino.id,
       status: 'ativa',
+      instancia: conexao.session_id,
+      provider: 'dapi',
+      tipo_conexao: 'dapi',
+      canal_origem: 'dapi',
+      locked_provider: true,
       acesso_pontual_user_ids_json: JSON.stringify([String(destino.user_id)]),
       transferencia_ativa_user_id: destino.user_id,
       transferencia_origem: origem,

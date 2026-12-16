@@ -81,9 +81,9 @@ async function finalizarConversa({ db, conversa, user }: { db: any; conversa: an
   const agora = new Date().toISOString();
   await db.ConversaWhatsapp.update(conversa.id, {
     status: 'encerrada',
-    responsavel_id: null,
-    responsavel_nome: null,
-    responsavel_expira_em: null,
+    ...(conversa.transferencia_ativa_user_id ? {} : {
+      responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null,
+    }),
     atendimento_prioritario: false,
     prioritario_removido_por_id: idAtendente(user),
     prioritario_removido_por_nome: nomeAtendente(user),

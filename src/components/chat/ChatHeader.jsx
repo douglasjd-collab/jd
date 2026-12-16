@@ -54,6 +54,7 @@ export default function ChatHeader({
   onEncaminharMensagem,
   onEnviarMensagemFinalizacao,
   onConversaFinalizada,
+  onDevolverAtendimento,
 }) {
   const [buscaAtiva, setBuscaAtiva] = useState(false);
   const [galeriaAberta, setGaleriaAberta] = useState(false);
@@ -69,7 +70,7 @@ export default function ChatHeader({
   // Buscar conexões ativas ao montar
   useEffect(() => {
     if (!empresaId) return;
-    
+
     const buscarConexoes = async () => {
       try {
         // Somente os canais liberados para este usuário (a leitura direta da
@@ -81,7 +82,7 @@ export default function ChatHeader({
         console.error('Erro ao buscar conexões:', e.message);
       }
     };
-    
+
     buscarConexoes();
   }, [empresaId]);
 
@@ -91,7 +92,7 @@ export default function ChatHeader({
       setEhDapi(false);
       return;
     }
-    
+
     const conexao = conexaoDaConversa(conexoesAtivas, conversaSelecionada);
     const isMeta =
       conversaSelecionada.provider === 'whatsapp_meta' ||
@@ -104,7 +105,7 @@ export default function ChatHeader({
       conversaSelecionada.tipo_conexao === 'dapi' ||
       !!conexao
     );
-    
+
     setEhDapi(isDapi);
   }, [conversaSelecionada, conexaoDapiAtiva, conexoesAtivas]);
 
@@ -145,7 +146,7 @@ export default function ChatHeader({
             responsavel_id: null,
             responsavel_nome: null,
             responsavel_expira_em: null,
-            
+
             atendimento_prioritario: false,
             prioritario_removido_por_id: finalizadoPorId,
             prioritario_removido_por_nome: finalizadoPorNome,
@@ -172,20 +173,20 @@ export default function ChatHeader({
       toast.error('A Evolution API foi removida do Bate-papo.');
       return;
     }
-    
+
     const isAdmin = user?.perfil === 'master' || user?.perfil === 'super_admin' || user?.perfil === 'admin';
     if (!isAdmin) {
       toast.error('Apenas administradores podem alterar o canal de atendimento');
       return;
     }
-    
+
     try {
       const updateData = {
         connection_id: conexao.id,
         provider_type: conexao.provider_type,
         locked_provider: true,
       };
-      
+
       if (conexao.provider_type === 'dapi') {
         updateData.tipo_conexao = 'dapi';
         updateData.canal_origem = 'dapi';
@@ -197,19 +198,19 @@ export default function ChatHeader({
         updateData.provider = 'whatsapp_meta';
         updateData.instancia = 'META_OFICIAL';
       }
-      
+
       await base44.entities.ConversaWhatsapp.update(conversaSelecionada.id, updateData);
-      
+
       setConversaSelecionada(prev => ({
         ...prev,
         ...updateData,
       }));
-      
+
       setCanalOverride(updateData.tipo_conexao);
-      
+
       const ehOficialSel = conexao.provider_type === 'dapi' && (String(conexao.session_id || '').toLowerCase().startsWith('cloud') || String(conexao.nome || '').toLowerCase().includes('oficial'));
       toast.success(`Alterado para ${conexao.provider_type === 'dapi' ? (ehOficialSel ? 'API - Oficial' : `API - ${(conexao.nome || conexao.session_id).replace('Douglas | ', '')}`) : 'Meta Oficial'}`);
-      
+
       queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', empresaId] });
     } catch (e) {
       console.error('Erro ao alternar canal:', e);
@@ -244,7 +245,7 @@ export default function ChatHeader({
     String(conexaoAtivaConversa.session_id || '').toLowerCase().startsWith('cloud') ||
     String(conexaoAtivaConversa.nome || '').toLowerCase().includes('oficial')
   ));
-  
+
   const ehMeta =
     !ehInstagram && (
       canalOverride === 'meta_oficial' ||
@@ -522,6 +523,11 @@ export default function ChatHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="bottom" sideOffset={4} className="z-[200]">
+              {(conversaSelecionada.transferencia_ativa || conversaSelecionada.transferencia_ativa_user_id) && (
+                <DropdownMenuItem onClick={onDevolverAtendimento}>
+                  Devolver atendimento
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={() => setGaleriaAberta(true)}>
                 <Paperclip className="mr-2 h-3.5 w-3.5" />
                 Mídias, links e documentos

@@ -4,7 +4,7 @@ import { waitUntil } from 'base44:runtime';
 import { enviarDapiDireto } from '../../shared/dapiEnvioShared.ts';
 import { novaMensagemDeveReabrir } from '../../shared/reaberturaConversaShared.ts';
 import { marcarRecebidasAteResposta } from '../../shared/leituraRespostaShared.ts';
-import { carregarAcessoWhatsapp, podeAcessarConversa } from '../../shared/acessoWhatsappShared.ts';
+import { carregarAcessoWhatsapp, carregarConversaAutorizada } from '../../shared/acessoWhatsappShared.ts';
 
 Deno.serve(async (req) => {
   console.log('='.repeat(80));
@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
       console.error('❌ Usuário não autenticado');
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    
+
     let payload;
     try {
       payload = JSON.parse(bodyText);
@@ -34,8 +34,9 @@ Deno.serve(async (req) => {
       return Response.json({ error: 'JSON inválido' }, { status: 400 });
     }
 
-    const { conversa_id, mensagem_texto, numero_cliente, arquivo, forcar_api, resposta_para_texto, resposta_para_nome, resposta_para_message_id, resposta_para_id } = payload;
-    
+    const { conversa_id, mensagem_texto, arquivo, forcar_api, resposta_para_texto, resposta_para_nome, resposta_para_message_id, resposta_para_id } = payload;
+    let { numero_cliente } = payload;
+
     console.log('📋 Parâmetros:');
     console.log('  - conversa_id:', conversa_id);
     console.log('  - mensagem_texto:', mensagem_texto?.substring(0, 50));
@@ -47,12 +48,12 @@ Deno.serve(async (req) => {
       console.error('❌ conversa_id faltando');
       return Response.json({ error: 'conversa_id é obrigatório' }, { status: 400 });
     }
-    
+
     if (!mensagem_texto?.trim() && !arquivo) {
       console.error('❌ mensagem_texto vazio e nenhum arquivo');
       return Response.json({ error: 'texto ou arquivo é obrigatório' }, { status: 400 });
     }
-    
+
     if (!numero_cliente) {
       console.error('❌ numero_cliente faltando');
       return Response.json({ error: 'numero_cliente é obrigatório' }, { status: 400 });
@@ -96,34 +97,27 @@ Deno.serve(async (req) => {
     let empresaId = payload.empresa_id || user.empresa_id;
     let empresa = null;
 
-    // Buscar dados da conversa PRIMEIRO para poder usar o empresa_id da conversa como fallback
-    let conversaDoBanco = null;
-    try {
-      conversaDoBanco = await base44.asServiceRole.entities.ConversaWhatsapp.get(conversa_id);
-    } catch (_) {}
-
-    // Autorização por conexão: só envia em conversa acessível ao usuário.
-    // A conexão usada no envio continua sendo a da própria conversa.
-    if (conversaDoBanco) {
-      const acesso = await carregarAcessoWhatsapp({
-        db: base44.asServiceRole.entities,
-        user,
-        empresaId: conversaDoBanco.empresa_id,
-      });
-      if (!podeAcessarConversa(acesso, conversaDoBanco)) {
-        return Response.json({ error: 'Sem permissão para enviar mensagens nesta conversa', success: false }, { status: 403 });
-      }
+    const autorizado = await carregarConversaAutorizada({ base44, user, conversaId: conversa_id });
+    if ('erro' in autorizado) {
+      return Response.json({ error: autorizado.erro, success: false }, { status: autorizado.status });
     }
+    const conversaDoBanco = autorizado.conversa;
+    empresaId = conversaDoBanco.empresa_id;
 
-    // Garantir empresaId — usar da conversa se não veio no payload nem no user
-    if (!empresaId && conversaDoBanco?.empresa_id) {
-      empresaId = conversaDoBanco.empresa_id;
-      console.log('📦 empresaId obtido da conversa:', empresaId);
+    if (conversaDoBanco.transferencia_ativa_user_id) {
+      // A autorização pontual só permite enviar ao contato e na instância desta conversa.
+      const whatsappId = String(conversaDoBanco.whatsapp_id || '');
+      numero_cliente = whatsappId.endsWith('@g.us') || whatsappId.endsWith('@lid')
+        ? whatsappId
+        : conversaDoBanco.cliente_telefone;
+      if (!numero_cliente) {
+        return Response.json({ error: 'Contato inválido para o envio', success: false }, { status: 409 });
+      }
     }
 
     const camposResponsavel = (nome, colaboradorId) => {
       const endereco = String(conversaDoBanco?.whatsapp_id || conversaDoBanco?.cliente_telefone || '');
-      if (payload.finalizar_apos_envio || endereco.includes('@g.us')) return {};
+      if (payload.finalizar_apos_envio || conversaDoBanco.transferencia_ativa_user_id || endereco.includes('@g.us')) return {};
       const id = colaboradorId || user.colaborador_id || user.id;
       return {
         responsavel_id: id,
@@ -194,12 +188,12 @@ Deno.serve(async (req) => {
         if (conversaDoBanco?.connection_id) {
           try {
             const conexaoEspecifica = await base44.asServiceRole.entities.WhatsappConnection.get(conversaDoBanco.connection_id);
-            if (conexaoEspecifica?.provider_type === 'dapi' && conexaoEspecifica.is_active) {
+            if (conexaoEspecifica?.provider_type === 'dapi' && conexaoEspecifica.is_active && conexaoEspecifica.empresa_id === empresaId) {
               conexaoDapi = conexaoEspecifica;
             }
           } catch (_) {}
         }
-        if (!conexaoDapi && instanciaConversa) {
+        if (!conexaoDapi && instanciaConversa && !conversaDoBanco.transferencia_ativa_user_id) {
           // Casar pela instancia (session_id) que o webhook gravou no inbound.
           try {
             const matches = await base44.asServiceRole.entities.WhatsappConnection.filter({
@@ -265,7 +259,7 @@ Deno.serve(async (req) => {
     const conversaSemCanal =
       !canalOrigem && !providerSalvo && !tipoConexaoConversa &&
       !conversaDoBanco?.canal_atendimento && !conversaDoBanco?.canal_preferencial;
-    if (!conexaoDapi && (conversaExigeDapi || conversaSemCanal) && empresaId) {
+    if (!conexaoDapi && !conversaDoBanco.transferencia_ativa_user_id && (conversaExigeDapi || conversaSemCanal) && empresaId) {
       try {
         const acessoEnvio = await carregarAcessoWhatsapp({ db: base44.asServiceRole.entities, user, empresaId });
         const ativas = await base44.asServiceRole.entities.WhatsappConnection.filter(
@@ -292,7 +286,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    if (conversaExigeDapi && !conexaoDapi) {
+    if ((conversaExigeDapi || conversaDoBanco.transferencia_ativa_user_id) && !conexaoDapi) {
       return Response.json({
         error: 'Nenhum canal de WhatsApp liberado para o seu usuário. Solicite a liberação ao administrador.',
         success: false,
@@ -614,7 +608,7 @@ Deno.serve(async (req) => {
     // sequestrar conversas Evolution/Meta/Instagram mesmo que exista conexão D-API.
     if (conexaoDapi && canalAtendimento === 'dapi') {
       console.log('🟦 Provedor automático: D-API (session_id:', conexaoDapi.session_id, ')');
-      
+
       // Normalizar número para D-API: apenas números, com DDI
       let numeroDapi = numero_cliente.replace(/\D/g, '');
       // Se não começar com 55 e for número BR (10-11 dígitos), adicionar 55
@@ -623,7 +617,7 @@ Deno.serve(async (req) => {
       }
       // Remover @lid, @g.us, etc
       numeroDapi = numeroDapi.replace(/@.*$/, '');
-      
+
       console.log('📱 Número D-API:', numeroDapi);
 
       // ── D-API: montar contextInfo para resposta (quote) ──────────────────
@@ -770,15 +764,15 @@ Deno.serve(async (req) => {
         const startTime = Date.now();
         const serviceResult = await enviarDapiDireto(conexaoDapi, dapiAction, numeroDapi, textoEnviar, dapiActionParams);
         const responseTime = Date.now() - startTime;
-        
+
         console.log('📡 Resposta D-API:', serviceResult);
-        
+
         if (!serviceResult?.success) {
           // Erro no envio D-API
           const erroDetalhes = serviceResult?.data?.error || serviceResult?.error || 'Erro desconhecido';
           const httpStatus = serviceResult?.data?.httpStatus || serviceResult?.httpStatus || 0;
           const traceId = serviceResult?.data?.traceId || 'N/A';
-          
+
           console.error('❌ Erro D-API:', {
             error: erroDetalhes,
             httpStatus,
@@ -788,7 +782,7 @@ Deno.serve(async (req) => {
             phoneNumber: numeroDapi,
             textLength: textoEnviar.length
           });
-          
+
           // Registrar log de erro
           try {
             await base44.entities.WhatsappConnectionLog.create({
@@ -811,7 +805,7 @@ Deno.serve(async (req) => {
           } catch (logErr) {
             console.error('⚠️ Erro ao registrar log D-API:', logErr.message);
           }
-          
+
           // Sessão inexistente na D-API: a conexão ficou órfã (sessão removida/recriada
           // no painel da D-API). Marcar o canal como desconectado para a tela de
           // configuração mostrar o estado real, em vez de "conectado".
@@ -836,26 +830,26 @@ Deno.serve(async (req) => {
           } else if (httpStatus === 404) {
             errorMsg = `Este canal não existe mais na D-API (sessão "${conexaoDapi.session_id}"). Reconecte o número em Configurações > WhatsApp ou escolha outro canal no seletor do bate-papo. Detalhe: ${erroDetalhes}`;
           }
-          
-          return Response.json({ 
+
+          return Response.json({
             error: errorMsg,
             details: erroDetalhes,
             httpStatus,
             traceId,
-            success: false 
+            success: false
           }, { status: 400 });
         }
-        
+
         // Sucesso no envio D-API
         const messageIdDapi = serviceResult?.data?.data?.messageId || serviceResult?.data?.messageId || `dapi_${Date.now()}`;
-        
+
         confirmacaoDapi = { whatsapp_id: messageIdDapi, message_id: null };
         console.log('✅ Mensagem D-API enviada com sucesso:', {
           messageId: messageIdDapi,
           responseTime,
           sessionId: conexaoDapi.session_id
         });
-        
+
         // Log de auditoria, nome do atendente e gravações rodam em paralelo —
         // a confirmação ao atendente não espera cada escrita em sequência.
         const logPromise = base44.entities.WhatsappConnectionLog.create({
@@ -950,7 +944,7 @@ Deno.serve(async (req) => {
 
         console.log('✅ Mensagem D-API salva:', novaMensagem.id);
 
-        return Response.json({ 
+        return Response.json({
           success: true,
           message_id: novaMensagem.id,
           whatsapp_id: messageIdDapi,
@@ -959,7 +953,7 @@ Deno.serve(async (req) => {
           arquivo_url: novaMensagem.arquivo_url || null,
           conversa: resumoConversaEnvio(nomeAtendente, colaborador?.id),
         });
-        
+
       } catch (serviceError) {
         // Uma falha de persistência após o aceite não desfaz o envio no WhatsApp.
         // Preservar o ID para reconciliar com o webhook, sem oferecer reenvio.
@@ -974,13 +968,13 @@ Deno.serve(async (req) => {
           });
         }
         console.error('❌ Erro ao chamar whatsappService D-API:', serviceError.message);
-        return Response.json({ 
+        return Response.json({
           error: 'Erro ao enviar mensagem via D-API: ' + serviceError.message,
-          success: false 
+          success: false
         }, { status: 500 });
       }
     }
-    
+
     // ── ENVIO VIA META/EVOLUTION (fluxo existente) ─────────────────────────
     console.log('🔌 Modo de envio:', usaMetaOficial ? '🟢 API Oficial Meta' : '🟣 Evolution API');
 
@@ -1070,16 +1064,16 @@ Deno.serve(async (req) => {
         // Montar FormData corretamente para Deno
         const uploadFormData = new FormData();
         uploadFormData.append('messaging_product', 'whatsapp');
-        
+
         // Criar File (não Blob) para que o FormData funcione corretamente
         const file = new File([bytes], nomeArquivo, { type: mimeType });
         uploadFormData.append('file', file);
 
         const metaUploadUrl = `https://graph.facebook.com/${metaApiVersion}/${phoneNumberId}/media`;
-        console.log('📤 Upload mídia Meta:', { 
-          mediaType, 
-          mimeType, 
-          nomeArquivo, 
+        console.log('📤 Upload mídia Meta:', {
+          mediaType,
+          mimeType,
+          nomeArquivo,
           tamanho: bytes.length,
           fileSize: file.size
         });
@@ -1146,7 +1140,7 @@ Deno.serve(async (req) => {
       console.log('📤 Enviando via API Oficial Meta...');
       console.log('📋 URL:', metaUrl);
       console.log('📋 Payload completo:', JSON.stringify(metaPayload, null, 2));
-      
+
       const metaResp = await fetch(metaUrl, {
         method: 'POST',
         headers: {
@@ -1181,8 +1175,8 @@ Deno.serve(async (req) => {
       console.log('  - Instance:', instanceName ? '✅' : '❌');
 
       if (!evolutionApiKey || !evolutionApiUrl || !instanceName) {
-        return Response.json({ 
-          error: 'Nenhuma API configurada. Configure a API Oficial Meta ou a Evolution API na página de Configuração WhatsApp' 
+        return Response.json({
+          error: 'Nenhuma API configurada. Configure a API Oficial Meta ou a Evolution API na página de Configuração WhatsApp'
         }, { status: 400 });
       }
 
@@ -1255,7 +1249,7 @@ Deno.serve(async (req) => {
       } catch (e) {
         result = { raw: responseText };
       }
-      
+
       // Extrair message ID de diferentes formatos da Evolution
       // Tentar todos os campos conhecidos — incluindo nested structures
       messageIdEvolution =
@@ -1267,7 +1261,7 @@ Deno.serve(async (req) => {
         result.messages?.[0]?.key?.id ||
         result.messages?.[0]?.id ||
         null;
-      
+
       console.log('📍 Message ID extraído:', messageIdEvolution || 'NÃO ENCONTRADO');
       console.log('📋 Response completo:', JSON.stringify(result).substring(0, 800));
       console.log('✅ Enviado via Evolution');
@@ -1281,11 +1275,11 @@ Deno.serve(async (req) => {
       console.log('✅ Conversa encontrada:', conversa.id);
     } catch (e) {
       console.log('⚠️ Conversa não encontrada, criando nova...');
-      
+
       // Se não existir, criar a conversa
       const empresaIdFinal = empresaId || payload.empresa_id;
       const telefoneLimpo = numeroFormatado.replace(/\D/g, '');
-      
+
       conversa = await base44.asServiceRole.entities.ConversaWhatsapp.create({
         empresa_id: empresaIdFinal,
         cliente_telefone: telefoneLimpo,
@@ -1414,7 +1408,7 @@ Deno.serve(async (req) => {
       console.log('✅ SUCESSO!');
       console.log('='.repeat(80));
 
-      return Response.json({ 
+      return Response.json({
         success: true,
         message_id: novaMensagem.id,
         whatsapp_id: result.key?.id || result.messageId || result.id,
@@ -1435,7 +1429,7 @@ Deno.serve(async (req) => {
     console.log('Mensagem:', error.message);
     console.log('Stack:', error.stack);
     console.log('='.repeat(80));
-    
+
     return Response.json({
       success: false,
       error: error.message,

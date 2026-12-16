@@ -61,7 +61,7 @@ export default function TransferirAtendimentoModal({ open, onOpenChange, convers
               Conversa: <span className="font-semibold text-slate-800">{conversa.cliente_nome || conversa.cliente_telefone}</span>
             </div>
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              A conversa continua aberta com o novo responsável. As microtarefas pendentes acompanham a transferência.
+              O novo responsável continua por este mesmo número de WhatsApp. As microtarefas pendentes acompanham a transferência.
             </p>
           </div>
         )}
