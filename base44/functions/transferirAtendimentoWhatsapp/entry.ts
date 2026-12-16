@@ -51,6 +51,17 @@ function jsonArray(bruto: any): any[] {
   }
 }
 
+async function gravarTransferencia(db: any, conversa: any, campos: Record<string, any>) {
+  const resposta = await db.ConversaWhatsapp.updateMany({
+    id: conversa.id,
+    empresa_id: conversa.empresa_id,
+    connection_id: conversa.connection_id,
+    transferencia_ativa_user_id: conversa.transferencia_ativa_user_id || { $in: [null, ''] },
+    ...(conversa.updated_date ? { updated_date: conversa.updated_date } : {}),
+  }, { $set: campos });
+  return Number(resposta?.updated ?? resposta?.modified_count ?? resposta?.n ?? 0) === 1;
+}
+
 export default async function (req: Request): Promise<Response> {
   try {
     const base44 = createClientFromRequest(req);
@@ -94,7 +105,9 @@ export default async function (req: Request): Promise<Response> {
         acesso_pontual_user_ids_json: '[]',
         transferencias_json: JSON.stringify([...jsonArray(conversa.transferencias_json), registro].slice(-100)),
       };
-      await db.ConversaWhatsapp.update(conversa.id, dados);
+      if (!await gravarTransferencia(db, conversa, dados)) {
+        return Response.json({ error: 'O atendimento mudou. Atualize a conversa e tente novamente.' }, { status: 409 });
+      }
       return Response.json({ success: true, conversa: { id: conversa.id, ...dados } });
     }
 
@@ -187,7 +200,9 @@ export default async function (req: Request): Promise<Response> {
       transferencias_json: JSON.stringify(historico.slice(-100)),
     };
 
-    const atualizada = await db.ConversaWhatsapp.update(conversa.id, dadosTransferencia);
+    if (!await gravarTransferencia(db, conversa, dadosTransferencia)) {
+      return Response.json({ error: 'O atendimento mudou. Atualize a conversa e tente novamente.' }, { status: 409 });
+    }
 
     // Aviso imediato ao novo responsável: registro para o popup do CRM e
     // mensagem no WhatsApp pessoal dele. Falha de aviso nunca desfaz a
@@ -238,7 +253,7 @@ export default async function (req: Request): Promise<Response> {
     return Response.json({
       success: true,
       aviso_id: aviso?.id || null,
-      conversa: { ...dadosTransferencia, id: conversa.id, status: atualizada?.status ?? dadosTransferencia.status },
+      conversa: { ...dadosTransferencia, id: conversa.id, status: dadosTransferencia.status },
       responsavel_anterior: conversa.responsavel_nome || null,
       conexao_preservada: conversa.connection_id || null,
       conexao_destino: conexaoAdotada,

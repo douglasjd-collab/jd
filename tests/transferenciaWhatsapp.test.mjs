@@ -61,7 +61,15 @@ test('transferência, repasse e devolução preservam conexão e restringem aces
   const db = {
     ConversaWhatsapp: {
       get: async () => ({ ...conversa }),
-      update: async (id, campos) => Object.assign(conversa, campos),
+      updateMany: async (filtro, { $set }) => {
+        const anterior = filtro.transferencia_ativa_user_id;
+        const atual = conversa.transferencia_ativa_user_id ?? null;
+        if (typeof anterior === 'string' ? anterior !== atual : !anterior.$in.includes(atual)) {
+          return { updated: 0 };
+        }
+        Object.assign(conversa, $set);
+        return { updated: 1 };
+      },
     },
     Colaborador: {
       get: async (id) => pessoas[id],
