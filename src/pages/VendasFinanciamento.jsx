@@ -53,6 +53,9 @@ export default function VendasFinanciamento() {
     }
   });
 
+  const vendaId = new URLSearchParams(window.location.search).get('venda_id');
+  const vendasExibidas = vendaId ? vendas.filter(venda => venda.id === vendaId) : vendas;
+
   const statusColors = {
     em_andamento: 'bg-blue-100 text-blue-800',
     pendente: 'bg-yellow-100 text-yellow-800',
@@ -98,7 +101,7 @@ export default function VendasFinanciamento() {
         <div className="flex items-center justify-center h-96">
           <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
         </div>
-      ) : vendas.length === 0 ? (
+      ) : vendasExibidas.length === 0 ? (
         <Card>
           <CardContent className="text-center py-12">
             <CreditCard className="w-12 h-12 mx-auto mb-3 text-slate-300" />
@@ -107,7 +110,7 @@ export default function VendasFinanciamento() {
         </Card>
       ) : (
         <div className="grid gap-4">
-          {vendas.map((venda) => (
+          {vendasExibidas.map((venda) => (
             <Card key={venda.id} className="hover:shadow-lg transition-shadow">
               <CardContent className="p-6">
                 <div className="flex items-start justify-between mb-4">

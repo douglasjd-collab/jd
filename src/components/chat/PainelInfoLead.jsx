@@ -5,6 +5,7 @@ import { Separator } from '@/components/ui/separator';
 import { PhoneCall, TrendingUp, Tag, ArrowRightLeft, Check, X } from 'lucide-react';
 import AvatarContato from './AvatarContato';
 import FunilInfoPanel from './FunilInfoPanel';
+import FichaLeadBatePapo from './FichaLeadBatePapo';
 import { base44 } from '@/api/base44Client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -23,13 +24,12 @@ export default function PainelInfoLead({
   setInfoLeadAberto,
 }) {
   return (
-    <div className="flex w-[260px] shrink-0 flex-col border-l overflow-hidden lg:relative absolute right-0 top-0 bottom-0 z-40 bg-white shadow-xl lg:shadow-none">
+    <div className="flex w-[320px] max-w-full shrink-0 flex-col border-l overflow-hidden lg:relative absolute right-0 top-0 bottom-0 z-40 bg-white shadow-xl lg:shadow-none">
       <div className="border-b bg-white px-3 py-2 shrink-0 flex items-center justify-between">
         <div>
           <p className="text-xs font-semibold">Informações do Lead</p>
-          <p className="text-[10px] text-slate-500">Detalhes e histórico</p>
         </div>
-        <button onClick={() => setInfoLeadAberto(false)} className="lg:hidden p-1 rounded-full hover:bg-slate-100">
+        <button onClick={() => setInfoLeadAberto(false)} aria-label="Fechar informações do lead" className="lg:hidden p-1 rounded-full hover:bg-slate-100">
           <X className="w-4 h-4 text-slate-500" />
         </button>
       </div>
@@ -43,7 +43,7 @@ export default function PainelInfoLead({
             />
             <div className="flex-1 min-w-0">
               <p className="text-xs font-semibold leading-tight truncate">{conversaSelecionada.cliente_telefone}</p>
-              <p className="text-[10px] text-slate-500 truncate">{contatosWhatsapp[conversaSelecionada?.id]?.nome || 'Sem nome'}</p>
+              <p className="text-[10px] text-slate-500 truncate">{contatosWhatsapp[conversaSelecionada?.id]?.nome || conversaSelecionada.cliente_nome || 'Sem nome'}</p>
             </div>
           </div>
 
@@ -78,6 +78,8 @@ export default function PainelInfoLead({
             </Button>
           </div>
 
+          <Separator />
+          <FichaLeadBatePapo key={conversaSelecionada.id} conversaId={conversaSelecionada.id} />
           <Separator />
           <FunilInfoPanel oportunidade={oportunidadeAtual} onMoverClick={() => setFunilModalOpen(true)} />
           <Separator />

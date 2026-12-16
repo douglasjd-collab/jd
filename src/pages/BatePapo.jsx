@@ -2501,6 +2501,9 @@ export default function BatePapo() {
                       contatosWhatsapp={contatosWhatsapp}
                       setContatosWhatsapp={setContatosWhatsapp}
                       tagsDB={tagsDB}
+                      chamadaAtiva={dapiChamadaAtivaVisivel}
+                      encerrarChamada={dapiCall.encerrar}
+                      ligarParaContato={() => ligarParaContato(conversaSelecionada)}
                       oportunidadeAtual={oportunidadeAtual}
                       setFunilModalOpen={setFunilModalOpen}
                       setTransferirModal={setTransferirModal}

@@ -65,9 +65,11 @@ export default function Seguros() {
     queryFn: () => base44.entities.Seguradora.filter({ empresa_id: empresaId }, 'nome', 200),
   });
 
+  const propostaId = new URLSearchParams(window.location.search).get('proposta_id');
   const hoje = new Date();
 
   const propostasFiltradas = propostas.filter(p => {
+    if (propostaId && p.id !== propostaId) return false;
     if (filtroStatus !== 'todos' && p.status !== filtroStatus) return false;
     if (filtroSeguradora !== 'todas' && p.seguradora_id !== filtroSeguradora) return false;
     if (busca) {
@@ -97,7 +99,8 @@ export default function Seguros() {
   };
 
   const handleRenovar = async (p) => {
-    const hoje = new Date();
+    const propostaId = new URLSearchParams(window.location.search).get('proposta_id');
+  const hoje = new Date();
     const novaInicio = new Date(p.data_vencimento || hoje);
     novaInicio.setDate(novaInicio.getDate() + 1);
     const novaFim = new Date(novaInicio);
