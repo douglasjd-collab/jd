@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+
+const carregarModulo = async (path, imports = {}) => {
+  let fonte = await readFile(new URL(path, import.meta.url), 'utf8');
+  for (const [original, substituto] of Object.entries(imports)) {
+    fonte = fonte.replace(original, substituto);
+  }
+  const js = stripTypeScriptTypes(fonte);
+  return import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
+};
+
+const sharedPath = '../base44/shared/acessoWhatsappShared.ts';
+const shared = await carregarModulo(sharedPath);
+const sharedImport = 'data:text/javascript;base64,' + Buffer.from(
+  stripTypeScriptTypes(await readFile(new URL(sharedPath, import.meta.url), 'utf8'))
+).toString('base64');
+const { default: transferir } = await carregarModulo(
+  '../base44/functions/transferirAtendimentoWhatsapp/entry.ts',
+  {
+    "import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';":
+      'const createClientFromRequest = (req) => req.base44;',
+    '../../shared/acessoWhatsappShared.ts': sharedImport,
+  }
+);
+
+test('acesso parcial exige transferência ativa na instância correta', async () => {
+  const acesso = {
+    mapa: { douglas: 'transferidas', propria: 'todas', privada: 'sem_acesso' },
+    identidades: ['camille'], irrestrito: false,
+  };
+  assert.equal(shared.podeAcessarConversa(acesso, {
+    connection_id: 'douglas', transferencia_ativa_user_id: 'camille', status: 'encerrada',
+  }), true);
+  assert.equal(shared.podeAcessarConversa(acesso, {
+    connection_id: 'douglas', usuario_responsavel_id: 'camille',
+  }), false);
+  assert.equal(shared.podeAcessarConversa(acesso, {
+    connection_id: 'privada', transferencia_ativa_user_id: 'camille',
+  }), false);
+  assert.equal(shared.podeAcessarConversa(acesso, {
+    connection_id: 'douglas', transferencia_ativa_user_id: 'outro',
+  }), false);
+  assert.equal(shared.podeAcessarConversa(acesso, { connection_id: 'propria' }), true);
+  assert.equal(shared.podeAcessarConversa({ ...acesso, erroLeitura: true }, {
+    connection_id: 'propria',
+  }), false);
+});
+
+test('transferência, repasse e devolução preservam conexão e restringem acesso', async () => {
+  const pessoas = {
+    douglas: { id: 'douglas', user_id: 'u-douglas', empresa_id: 'jd', nome: 'Douglas', status: 'ativo' },
+    camille: { id: 'camille', user_id: 'u-camille', empresa_id: 'jd', nome: 'Camille', status: 'ativo' },
+    colega: { id: 'colega', user_id: 'u-colega', empresa_id: 'jd', nome: 'Colega', status: 'ativo' },
+    bloqueado: { id: 'bloqueado', user_id: 'u-bloqueado', empresa_id: 'jd', nome: 'Bloqueado', status: 'ativo' },
+  };
+  const conversa = { id: 'tiago', empresa_id: 'jd', connection_id: 'origem', instancia: 'rocha', status: 'ativa' };
+  const permissoes = { 'u-douglas': 'todas', 'u-camille': 'transferidas', 'u-colega': 'transferidas', 'u-bloqueado': 'sem_acesso' };
+  const db = {
+    ConversaWhatsapp: {
+      get: async () => ({ ...conversa }),
+      update: async (id, campos) => Object.assign(conversa, campos),
+    },
+    Colaborador: {
+      get: async (id) => pessoas[id],
+      filter: async ({ user_id }) => Object.values(pessoas).filter(p => p.user_id === user_id),
+    },
+    PermissaoWhatsappColaborador: {
+      filter: async ({ colaborador_user_id }) => [
+        { connection_id: 'origem', nivel_acesso: permissoes[colaborador_user_id] },
+        { connection_id: 'outro', nivel_acesso: 'todas' },
+      ],
+    },
+    WhatsappConnection: {
+      get: async () => ({ is_active: true, provider_type: 'dapi', empresa_id: 'jd', session_id: 'rocha' }),
+    },
+    AvisoTransferenciaAtendimento: { create: async () => ({ id: 'aviso' }) },
+  };
+  const executar = (autor, campos) => transferir({
+    json: async () => ({ conversa_id: conversa.id, ...campos }),
+    base44: {
+      auth: { me: async () => ({ id: pessoas[autor].user_id, empresa_id: 'jd' }) },
+      asServiceRole: { entities: db },
+    },
+  });
+
+  assert.equal((await executar('douglas', { colaborador_id: 'bloqueado' })).status, 403);
+  assert.equal((await executar('douglas', { colaborador_id: 'camille' })).status, 200);
+  assert.equal(conversa.connection_id, 'origem');
+  assert.equal(conversa.instancia, 'rocha');
+  assert.equal(conversa.transferencia_ativa_user_id, 'u-camille');
+  assert.equal(conversa.responsavel_expira_em, null);
+
+  conversa.status = 'encerrada';
+  assert.equal((await executar('camille', { colaborador_id: 'colega' })).status, 200);
+  assert.equal(conversa.connection_id, 'origem');
+  assert.equal(conversa.transferencia_ativa_user_id, 'u-colega');
+  assert.equal((await executar('camille', { acao: 'devolver' })).status, 403);
+
+  assert.equal((await executar('colega', { acao: 'devolver' })).status, 200);
+  assert.equal(conversa.transferencia_ativa_user_id, '');
+  assert.equal(conversa.responsavel_user_id, 'u-douglas');
+  assert.equal(conversa.connection_id, 'origem');
+});
+
