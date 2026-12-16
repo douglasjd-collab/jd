@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+
+const source = await readFile(new URL('../base44/functions/informacoesLeadBatePapo/entry.ts', import.meta.url), 'utf8');
+const mocked = source
+  .replace(/^import .*?\n/gm, '')
+  .replace(/^const equipe/, 'const createClientFromRequest = req => req.base44;\nconst carregarConversaAutorizada = ({ base44 }) => base44.acesso;\nconst equipe');
+const { default: informar } = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(mocked)).toString('base64'));
+
+function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = false } = {}) {
+  const filtros = [];
+  const empresa = 'empresa-a';
+  const cliente = { id: 'cadastro-a', empresa_id: empresa, nome_completo: 'Cliente de teste',
+    cpf: '123.456.789-09', data_nascimento: '1990-01-01', celular: '(82) 98835-6018', vendedor_id: 'atendente' };
+  const conversa = { id: 'chat-a', empresa_id: empresa, cliente_telefone: '558288356018', cliente_id: vinculado };
+  const buscar = (nome, rows = []) => ({
+    filter: async (filtro) => {
+      filtros.push({ nome, filtro });
+      return rows.filter(c => {
+        if (typeof filtro.id === 'string' && filtro.id !== c.id) return false;
+        if (filtro.id?.$in && !filtro.id.$in.includes(c.id)) return false;
+        if (filtro.empresa_id && c.empresa_id !== filtro.empresa_id) return false;
+        if (nome === 'Cliente' && filtro.$or) {
+          return filtro.$or.some(r => Object.entries(r).some(([k, cond]) => new RegExp(cond.$regex).test(c[k] || '')));
+        }
+        return true;
+      });
+    },
+  });
+  const entities = {
+    Cliente: buscar('Cliente', [cliente, ...(segundo ? [{ ...cliente, id: 'cadastro-b', nome_completo: 'Outro cliente' }] : [])]),
+    Colaborador: buscar('Colaborador'), ContatoWhatsapp: buscar('ContatoWhatsapp'), ClienteTelefone: buscar('ClienteTelefone'),
+    Venda: buscar('Venda', [{ id: 'venda-a', empresa_id: empresa, tipo: 'automovel', administradora_nome: 'Consórcio Canopus',
+      status: 'contemplada', grupo: '123', cota: '45', vendedor_id: 'atendente' }]),
+    VendaBase: buscar('VendaBase', [{ id: 'fin-a', empresa_id: empresa, produto: 'FINANCIAMENTO', status: 'pago', vendedor_id: 'atendente' }]),
+    VendaFinanciamento: buscar('VendaFinanciamento', [{ id: 'det-a', venda_base_id: 'fin-a', banco: 'Banco BV', numero_contrato: 'BV123' }]),
+    PropostaSeguro: buscar('PropostaSeguro', [{ id: 'seg-a', empresa_id: empresa, seguradora_nome: 'Premium', status: 'em_dia' }]),
+    FinanciamentoVeiculo: buscar('FinanciamentoVeiculo'), Proposta: buscar('Proposta'), Oportunidade: buscar('Oportunidade'),
+  };
+  const chamar = async (body = {}) => {
+    const res = await informar({
+      json: async () => ({ conversa_id: 'chat-a', ...body }),
+      base44: {
+        acesso: negado ? { erro: 'Sem acesso', status: 403 } : { conversa },
+        auth: { me: async () => ({ perfil, id: 'atendente' }) },
+        asServiceRole: { entities },
+      },
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  return { chamar, filtros };
+}
+
+test('telefone com formatação e nono dígito encontra cadastro e lista instituições', async () => {
+  const { chamar } = fixture();
+  const { status, body } = await chamar();
+  assert.equal(status, 200);
+  assert.equal(body.cliente.nome, 'Cliente de teste');
+  assert.equal(body.cliente.cpf_mascarado, '***.***.***-09');
+  assert.equal(body.cliente.data_nascimento, '1990-01-01');
+  assert.equal(body.cliente.cpf, undefined);
+  assert.deepEqual(body.produtos.map(p => [p.produto, p.instituicao]), [
+    ['Consórcio', 'Consórcio Canopus'], ['Financiamento', 'Banco BV'], ['Seguro / Proteção veicular', 'Premium'],
+  ]);
+  assert.equal(body.produtos[0].caminho, '/VendaDetalhes?id=venda-a');
+  assert.equal((await chamar({ cliente_id: 'cadastro-a', acao: 'revelar_cpf' })).body.cpf, '12345678909');
+});
+
+test('cadastros ambíguos não expõem produtos ou CPF antes da escolha', async () => {
+  const { chamar } = fixture({ segundo: true });
+  const { body } = await chamar();
+  assert.equal(body.candidatos.length, 2);
+  assert.equal(body.produtos, undefined);
+  assert.equal((await chamar({ cliente_id: 'outro-cadastro' })).status, 403);
+  assert.equal((await chamar({ cliente_id: 'cadastro-a' })).body.cliente.id, 'cadastro-a');
+});
+
+test('acesso ao chat é obrigatório e vendedor não revela CPF completo', async () => {
+  const semAcesso = fixture({ negado: true });
+  assert.equal((await semAcesso.chamar()).status, 403);
+  assert.deepEqual(semAcesso.filtros, []);
+  const { chamar } = fixture({ perfil: 'vendedor', vinculado: 'cadastro-a' });
+  const { body } = await chamar();
+  assert.equal(body.cliente.pode_revelar_cpf, false);
+  assert.equal(body.cliente.data_nascimento, null);
+  assert.equal(body.produtos.some(p => p.instituicao === 'Premium'), false);
+  assert.equal((await chamar({ acao: 'revelar_cpf' })).status, 403);
+});
+
