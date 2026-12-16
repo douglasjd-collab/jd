@@ -1,0 +1,44 @@
+{
+  "name": "Atualizar resumo do lead - VendaBase",
+  "description": "Invalida o resumo de produtos ao alterar um registro do cliente.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "entity_name": "VendaBase"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "atualizar_resumo_lead_vendabase",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "invalidar": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "invalidarResumoProdutosLead",
+            "args": {
+              "entidade": "VendaBase",
+              "registro_id": "${ .trigger.entity_id }",
+              "cliente_id": "${ (.trigger.data // {}).cliente_id // null }",
+              "cliente_anterior_id": "${ (.trigger.old_data // {}).cliente_id // null }",
+              "venda_base_id": "${ (.trigger.data // {}).venda_base_id // null }",
+              "venda_base_anterior_id": "${ (.trigger.old_data // {}).venda_base_id // null }",
+              "tipo_evento": "${ .trigger.event_type }"
+            }
+          },
+          "then": "end"
+        }
+      }
+    ]
+  }
+}

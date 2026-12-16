@@ -1,0 +1,41 @@
+{
+  "name": "ResumoProdutosLead",
+  "type": "object",
+  "description": "Resumo de produtos do cliente, acessado apenas pelas funções do CRM.",
+  "properties": {
+    "empresa_id": {
+      "type": "string"
+    },
+    "cliente_id": {
+      "type": "string"
+    },
+    "origens": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "resumo": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "carregado_em": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "revisao": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "empresa_id",
+    "cliente_id",
+    "revisao"
+  ],
+  "rls": {
+    "read": false,
+    "create": false,
+    "update": false,
+    "delete": false
+  }
+}

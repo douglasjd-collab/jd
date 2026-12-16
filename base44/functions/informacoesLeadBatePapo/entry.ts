@@ -141,7 +141,8 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
     const ids = basesPermitidas.filter(v => v.produto === tipo).map(v => v.id);
     return ids.length ? consultar<any[]>(config.entidade, () => db[config.entidade].filter({ venda_base_id: { $in: ids } }, '-created_date', 100)) : [];
   }));
-  const porVenda = new Map(detalhes.flatMap(valorConsulta).map(d => [d.venda_base_id, d]));
+  const registrosDetalhe = detalhes.flatMap(valorConsulta);
+  const porVenda = new Map(registrosDetalhe.map(d => [d.venda_base_id, d]));
   for (const v of basesPermitidas) {
     const config = produtoBase[v.produto];
     if (!config) continue;
@@ -196,7 +197,52 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
     chaves.add(chave);
     return true;
   });
-  return { produtos: produtosUnicos, andamento, consulta_parcial: [...fontes, ...detalhes].some(fonte => fonte.status === 'rejected'), limite_atingido: limiteAtingido };
+  const origens = [
+    ...['Venda', 'VendaBase', 'PropostaSeguro', 'FinanciamentoVeiculo', 'Proposta', 'Oportunidade']
+      .flatMap((nome, indice) => valorConsulta(fontes[indice]).map(row => nome + ':' + row.id)),
+    ...Object.values(produtoBase)
+      .flatMap(({ entidade }, indice) => detalhes[indice]
+        ? valorConsulta(detalhes[indice]).map(row => entidade + ':' + row.id) : []),
+  ];
+  return {
+    produtos: produtosUnicos, andamento, origens,
+    consulta_parcial: [...fontes, ...detalhes].some(fonte => fonte.status === 'rejected'),
+    limite_atingido: limiteAtingido,
+  };
+}
+
+// A ficha cadastral vem do registro atual. Somente o resumo de produtos é
+// materializado, e a autorização da conversa continua sendo validada a cada leitura.
+const VALIDADE_RESUMO_MS = 24 * 60 * 60 * 1000;
+
+async function produtosComResumo(db: any, cliente: any, atualizar: boolean) {
+  const filtro = { empresa_id: cliente.empresa_id, cliente_id: cliente.id };
+  let entrada: any;
+  try {
+    [entrada] = await db.ResumoProdutosLead.filter(filtro, '-updated_date', 1);
+    if (entrada?.resumo && entrada?.carregado_em && !atualizar &&
+        Date.now() - Date.parse(entrada.carregado_em) < VALIDADE_RESUMO_MS) {
+      return entrada.resumo;
+    }
+    if (!entrada) {
+      entrada = await db.ResumoProdutosLead.create({ ...filtro, revisao: crypto.randomUUID(), origens: [] });
+    }
+  } catch (erro) {
+    // Uma falha no armazenamento do resumo não impede a consulta dos produtos.
+    console.warn('[Informações do lead] Armazenamento indisponível', statusConsulta(erro));
+  }
+
+  const resumo = await resumoProdutos(db, cliente, () => true);
+  if (entrada?.id && !resumo.consulta_parcial) {
+    try {
+      await db.ResumoProdutosLead.updateMany({ id: entrada.id, revisao: entrada.revisao }, { $set: {
+        resumo, origens: resumo.origens, carregado_em: new Date().toISOString(), revisao: crypto.randomUUID(),
+      } });
+    } catch (erro) {
+      console.warn('[Informações do lead] Resumo não gravado', statusConsulta(erro));
+    }
+  }
+  return resumo;
 }
 
 export default async function (req: Request) {
@@ -253,7 +299,9 @@ export default async function (req: Request) {
     if (acao === 'resumo_cadastro') {
       return Response.json({ cliente: dados }, { headers: { 'Cache-Control': 'no-store' } });
     }
-    const produtos = await resumoProdutos(db, cliente, podeVer);
+    const produtos = interno
+      ? await produtosComResumo(db, cliente, acao === 'atualizar_produtos')
+      : await resumoProdutos(db, cliente, podeVer);
     return Response.json({ cliente: dados, ...produtos }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (erro) {
     const status = statusConsulta(erro);
