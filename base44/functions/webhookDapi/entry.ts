@@ -1168,7 +1168,7 @@ async function processMessageSentFromPhone(base44, data, connection, empresaId, 
       instancia: connection.session_id,
       status: 'ativa',
       ultima_mensagem: '',
-      data_ultima_mensagem: new Date().toISOString(),
+      data_ultima_mensagem: new Date(timestamp).toISOString(),
       ultimo_remetente: 'vendedor'
     });
   }
