@@ -184,4 +184,3 @@ test('alteração de contrato invalida os resumos do vínculo atual e anterior',
   assert.deepEqual(operacoes[0].filtro.$or[1].cliente_id.$in, ['anterior', 'atual']);
   assert.deepEqual(operacoes[0].mudanca.$unset, { carregado_em: '' });
 });
-
