@@ -49,7 +49,7 @@ export default function FichaLeadBatePapo({ conversaId }) {
     queryKey: ['ficha-lead-bate-papo', conversaId, clienteId],
     enabled: !!conversaId,
     gcTime: 0,
-    retry: false,
+    retry: (tentativa, erro) => tentativa < 1 && (erro?.response?.status ?? 500) >= 500,
     queryFn: async () => {
       const { data: ficha } = await base44.functions.invoke('informacoesLeadBatePapo', {
         conversa_id: conversaId, cliente_id: clienteId || undefined,
@@ -145,8 +145,18 @@ export default function FichaLeadBatePapo({ conversaId }) {
           </Button>
         )}
       </section>
-      <ListaProdutos titulo="Produtos cadastrados" itens={data.produtos || []} vazio="Nenhum produto vinculado a este cliente." />
-      <ListaProdutos titulo="Propostas em andamento" itens={data.andamento || []} vazio="Nenhuma proposta em andamento." />
+      {data.consulta_parcial && (
+        <div role="status" className="rounded-md border border-amber-200 bg-amber-50 p-2 text-[11px] text-amber-900">
+          Parte dos produtos ou propostas está temporariamente indisponível.
+          <Button type="button" size="sm" variant="ghost" className="h-6 px-1 text-[11px]" onClick={() => refetch()}>
+            Atualizar
+          </Button>
+        </div>
+      )}
+      <ListaProdutos titulo="Produtos cadastrados" itens={data.produtos || []}
+        vazio={data.consulta_parcial ? 'Consulta incompleta.' : 'Nenhum produto vinculado a este cliente.'} />
+      <ListaProdutos titulo="Propostas em andamento" itens={data.andamento || []}
+        vazio={data.consulta_parcial ? 'Consulta incompleta.' : 'Nenhuma proposta em andamento.'} />
     </div>
   );
 }

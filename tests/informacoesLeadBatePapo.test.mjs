@@ -9,7 +9,7 @@ const mocked = source
   .replace(/^const equipe/m, 'const createClientFromRequest = req => req.base44;\nconst carregarConversaAutorizada = ({ base44 }) => base44.acesso;\nconst equipe');
 const { default: informar } = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(mocked)).toString('base64'));
 
-function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = false } = {}) {
+function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = false, falhaFonte = null } = {}) {
   const filtros = [];
   const empresa = 'empresa-a';
   const cliente = { id: 'cadastro-a', empresa_id: empresa, nome_completo: 'Cliente de teste',
@@ -18,6 +18,7 @@ function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = 
   const buscar = (nome, rows = []) => ({
     filter: async (filtro) => {
       filtros.push({ nome, filtro });
+      if (nome === falhaFonte) throw Object.assign(new Error("Consulta indisponível"), { status: 503 });
       return rows.filter(c => {
         if (typeof filtro.id === 'string' && filtro.id !== c.id) return false;
         if (filtro.id?.$in && !filtro.id.$in.includes(c.id)) return false;
@@ -89,3 +90,13 @@ test('acesso ao chat é obrigatório e vendedor não revela CPF completo', async
   assert.equal((await chamar({ acao: 'revelar_cpf' })).status, 403);
 });
 
+
+test('falha de uma fonte preserva a ficha e os produtos das fontes disponíveis', async () => {
+  const { chamar, filtros } = fixture({ falhaFonte: 'PropostaSeguro' });
+  const { status, body } = await chamar();
+  assert.equal(status, 200);
+  assert.equal(body.cliente.nome, 'Cliente de teste');
+  assert.equal(body.consulta_parcial, true);
+  assert.ok(body.produtos.some(p => p.instituicao === 'Consórcio Canopus'));
+  assert.equal(filtros.filter(({ nome }) => nome === 'PropostaSeguro').length, 2);
+});

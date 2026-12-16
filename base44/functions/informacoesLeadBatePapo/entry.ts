@@ -21,27 +21,54 @@ function telefonesDaConversa(conversa: any) {
   return { variantes, formatado: { $regex: '^(?:\\+?55[\\s.-]*)?\\(?' + ddd + '\\)?[\\s.-]*(?:' + digitosLocais + ')\\s*$' } };
 }
 
+function statusConsulta(erro: any): number {
+  return Number(erro?.status ?? erro?.response?.status ?? 0);
+}
+
+async function consultar<T>(origem: string, carregar: () => Promise<T>): Promise<T> {
+  try {
+    return await carregar();
+  } catch (erro) {
+    const status = statusConsulta(erro);
+    if (status !== 0 && status !== 429 && status < 500) {
+      console.warn('[Informações do lead] Consulta recusada', origem, status);
+      throw erro;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+    try {
+      return await carregar();
+    } catch (erroFinal) {
+      console.warn('[Informações do lead] Consulta indisponível', origem, statusConsulta(erroFinal));
+      throw erroFinal;
+    }
+  }
+}
+
+function valorConsulta(resultado: PromiseSettledResult<any[]>): any[] {
+  return resultado.status === 'fulfilled' ? resultado.value : [];
+}
+
 async function clientesPossiveis(db: any, conversa: any) {
   const empresa_id = conversa.empresa_id;
   const telefone = String(conversa.cliente_telefone || '');
   if (/@(?:g\.us|broadcast|lid)/i.test(telefone + ' ' + (conversa.whatsapp_id || '')) || /^(ig_|lid_)/i.test(telefone)) return [];
   if (conversa.cliente_id) {
-    const vinculados = await db.Cliente.filter({ id: conversa.cliente_id, empresa_id }, 'id', 1);
+    const vinculados = await consultar<any[]>('cliente vinculado', () => db.Cliente.filter({ id: conversa.cliente_id, empresa_id }, 'id', 1));
     if (vinculados.length) return vinculados;
   }
   const telefones = telefonesDaConversa(conversa);
   if (!telefones) return [];
   const telefoneVinculado = { $in: telefones.variantes };
   const [contatos, extras, cadastros] = await Promise.all([
-    db.ContatoWhatsapp.filter({ empresa_id, telefone: telefoneVinculado }, '-updated_date', 100),
-    db.ClienteTelefone.filter({ empresa_id, telefone: telefoneVinculado, status: { $ne: 'inativo' } }, '-updated_date', 100),
-    db.Cliente.filter({ empresa_id, $or: [
+    consultar<any[]>('contato WhatsApp', () => db.ContatoWhatsapp.filter({ empresa_id, telefone: telefoneVinculado }, '-updated_date', 100)),
+    consultar<any[]>('telefones do cadastro', () => db.ClienteTelefone.filter({ empresa_id, telefone: telefoneVinculado, status: { $ne: 'inativo' } }, '-updated_date', 100)),
+    consultar<any[]>('busca de cadastro pelo telefone', () => db.Cliente.filter({ empresa_id, $or: [
       { celular: telefones.formatado }, { telefone_fixo: telefones.formatado },
       { pj_celular: telefones.formatado }, { pj_telefone_fixo: telefones.formatado },
-    ] }, 'nome_completo', 100),
+    ] }, 'nome_completo', 100)),
   ]);
   const ids = [...new Set([...contatos, ...extras].map(c => c.cliente_id).filter(Boolean))];
-  const vinculados = ids.length ? await db.Cliente.filter({ empresa_id, id: { $in: ids } }, 'nome_completo', 200) : [];
+  const vinculados = ids.length ? await consultar<any[]>('cadastros com telefone vinculado', () => db.Cliente.filter({ empresa_id, id: { $in: ids } }, 'nome_completo', 200)) : [];
   return unicos([...vinculados, ...cadastros]);
 }
 
@@ -80,25 +107,26 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
         { cliente_id: cliente.id }, { cliente_id: { $in: [null, ''] }, cliente_cpf: { $in: documentos } },
       ] }
     : filtro;
-  const [vendas, bases, seguros, financiamentos, propostas, funil] = await Promise.all([
-    db.Venda.filter(filtroComDocumento, '-data_venda', 100),
-    db.VendaBase.filter(filtro, '-data_venda', 100),
-    db.PropostaSeguro.filter(filtroComDocumento, '-created_date', 100),
-    db.FinanciamentoVeiculo.filter(filtroComDocumento, '-created_date', 100),
-    db.Proposta.filter(filtroComDocumento, '-data_venda', 100),
-    db.Oportunidade.filter({ ...filtro, status: 'aberta' }, '-created_date', 100),
+  const fontes = await Promise.allSettled([
+    consultar<any[]>('vendas de consórcio', () => db.Venda.filter(filtroComDocumento, '-data_venda', 100)),
+    consultar<any[]>('vendas por produto', () => db.VendaBase.filter(filtro, '-data_venda', 100)),
+    consultar<any[]>('seguros', () => db.PropostaSeguro.filter(filtroComDocumento, '-created_date', 100)),
+    consultar<any[]>('financiamentos', () => db.FinanciamentoVeiculo.filter(filtroComDocumento, '-created_date', 100)),
+    consultar<any[]>('propostas', () => db.Proposta.filter(filtroComDocumento, '-data_venda', 100)),
+    consultar<any[]>('funil', () => db.Oportunidade.filter({ ...filtro, status: 'aberta' }, '-created_date', 100)),
   ]);
+  const [vendas, bases, seguros, financiamentos, propostas, funil] = fontes.map(valorConsulta);
   const produtos = vendas.filter(podeVerRegistro).map(v => item('venda', v, {
     produto: 'Consórcio', instituicao: v.administradora_nome, descricao: tipoBem[v.tipo],
     grupo: v.grupo, cota: v.cota, contrato: v.contrato, caminho: caminho('VendaDetalhes', 'id', v.id),
   }));
   const andamento = [];
   const basesPermitidas = bases.filter(podeVerRegistro);
-  const detalhes = await Promise.all(Object.entries(produtoBase).map(async ([tipo, config]) => {
+  const detalhes = await Promise.allSettled(Object.entries(produtoBase).map(async ([tipo, config]) => {
     const ids = basesPermitidas.filter(v => v.produto === tipo).map(v => v.id);
-    return ids.length ? db[config.entidade].filter({ venda_base_id: { $in: ids } }, '-created_date', 100) : [];
+    return ids.length ? consultar<any[]>(config.entidade, () => db[config.entidade].filter({ venda_base_id: { $in: ids } }, '-created_date', 100)) : [];
   }));
-  const porVenda = new Map(detalhes.flat().map(d => [d.venda_base_id, d]));
+  const porVenda = new Map(detalhes.flatMap(valorConsulta).map(d => [d.venda_base_id, d]));
   for (const v of basesPermitidas) {
     const config = produtoBase[v.produto];
     if (!config) continue;
@@ -153,7 +181,7 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
     chaves.add(chave);
     return true;
   });
-  return { produtos: produtosUnicos, andamento };
+  return { produtos: produtosUnicos, andamento, consulta_parcial: [...fontes, ...detalhes].some(fonte => fonte.status === 'rejected') };
 }
 
 export default async function (req: Request) {
@@ -166,7 +194,7 @@ export default async function (req: Request) {
     if ('erro' in acesso) return Response.json({ error: acesso.erro }, { status: acesso.status });
     const conversa = acesso.conversa;
     const db = base44.asServiceRole.entities;
-    const vinculos = await db.Colaborador.filter({ empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo' }, 'id', 10);
+    const vinculos = await consultar<any[]>('perfil do atendente', () => db.Colaborador.filter({ empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo' }, 'id', 10));
     const perfil = vinculos[0]?.perfil || user.perfil || user.data?.perfil || '';
     const ids = new Set([user.id, ...vinculos.map(v => v.id)]);
     const interno = equipe.includes(perfil);
@@ -193,8 +221,9 @@ export default async function (req: Request) {
       },
       ...(await resumoProdutos(db, cliente, podeVer)),
     }, { headers: { 'Cache-Control': 'no-store' } });
-  } catch (_) {
-    return Response.json({ error: 'Não foi possível carregar a ficha do cliente' }, { status: 500 });
+  } catch (erro) {
+    console.warn('[Informações do lead] Falha ao carregar a ficha', statusConsulta(erro));
+    return Response.json({ error: 'Não foi possível carregar a ficha do cliente' }, { status: 503 });
   }
 }
 
