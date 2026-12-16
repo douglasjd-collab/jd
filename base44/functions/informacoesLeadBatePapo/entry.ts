@@ -228,7 +228,8 @@ async function produtosComResumo(db: any, cliente: any, atualizar: boolean) {
       entrada = await db.ResumoProdutosLead.create({ ...filtro, revisao: crypto.randomUUID(), origens: [] });
     }
   } catch (erro) {
-    // Uma falha no armazenamento do resumo não impede a consulta dos produtos.
+    // Não dispare consultas adicionais se o próprio armazenamento sofreu rate limit.
+    if (statusConsulta(erro) === 429) throw erro;
     console.warn('[Informações do lead] Armazenamento indisponível', statusConsulta(erro));
   }
 

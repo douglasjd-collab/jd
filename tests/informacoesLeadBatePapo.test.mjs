@@ -30,7 +30,17 @@ function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = 
       });
     },
   });
+  let resumo;
   const entities = {
+    ResumoProdutosLead: {
+      filter: async () => resumo ? [resumo] : [],
+      create: async dados => (resumo = { ...dados, id: 'resumo-a' }),
+      updateMany: async (filtro, { $set }) => {
+        if (resumo?.revisao !== filtro.revisao) return { updated: 0 };
+        resumo = { ...resumo, ...$set };
+        return { updated: 1 };
+      },
+    },
     Cliente: buscar('Cliente', [cliente, ...(segundo ? [{ ...cliente, id: 'cadastro-b', nome_completo: 'Outro cliente' }] : [])]),
     Colaborador: buscar('Colaborador'), ContatoWhatsapp: buscar('ContatoWhatsapp'), ClienteTelefone: buscar('ClienteTelefone'),
     Venda: buscar('Venda', [{ id: 'venda-a', empresa_id: empresa, tipo: 'automovel', administradora_nome: 'Consórcio Canopus',
@@ -51,7 +61,11 @@ function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = 
     });
     return { status: res.status, body: await res.json() };
   };
-  return { chamar, filtros };
+  return {
+    chamar, filtros,
+    cache: () => resumo,
+    invalidar: () => { resumo.carregado_em = null; resumo.revisao = 'mudou'; },
+  };
 }
 
 test('telefone com formatação e nono dígito encontra cadastro e lista instituições', async () => {
@@ -121,4 +135,26 @@ test('limite de consultas mantém produtos encontrados e interrompe a busca nas 
   assert.ok(body.produtos.some(p => p.instituicao === 'Consórcio Canopus'));
   assert.equal(filtros.filter(x => x.nome === 'PropostaSeguro').length, 1);
   assert.ok(!filtros.some(x => x.nome === 'Proposta' || x.nome === 'Oportunidade'));
+});
+
+
+test('resumo persistido é reutilizado e a invalidação busca o cadastro atualizado', async () => {
+  const caso = fixture({ vinculado: 'cadastro-a' });
+  const consultar = () => caso.chamar({ acao: 'produtos', cliente_id: 'cadastro-a' });
+  assert.equal((await consultar()).body.produtos.length, 3);
+  assert.ok(caso.cache().origens.includes('Venda:venda-a'));
+  const consultas = () => caso.filtros.filter(x => x.nome === 'Venda').length;
+  assert.equal(consultas(), 1);
+  assert.equal((await consultar()).body.produtos.length, 3);
+  assert.equal(consultas(), 1);
+  caso.invalidar();
+  assert.equal((await consultar()).body.produtos.length, 3);
+  assert.equal(consultas(), 2);
+});
+
+test('uma consulta parcial não grava o resultado como resumo completo', async () => {
+  const caso = fixture({ vinculado: 'cadastro-a', falhaFonte: 'PropostaSeguro', statusFalha: 429 });
+  const { body } = await caso.chamar({ acao: 'produtos' });
+  assert.equal(body.consulta_parcial, true);
+  assert.equal(caso.cache().carregado_em, undefined);
 });
