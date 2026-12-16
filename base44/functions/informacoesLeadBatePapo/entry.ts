@@ -8,15 +8,13 @@ const unicos = (lista: any[]) => [...new Map(lista.map(c => [c.id, c])).values()
 const caminho = (pagina: string, campo: string, id: string) => '/' + pagina + '?' + campo + '=' + encodeURIComponent(id);
 
 function telefonesDaConversa(conversa: any) {
-  const origem = String(conversa.cliente_telefone || '');
-  if (/@(?:g\.us|broadcast|lid)|^ig_|^lid_/i.test(origem + ' ' + (conversa.whatsapp_id || ''))) return null;
-  const numero = digitos(origem);
+  const numero = digitos(conversa.cliente_telefone);
   const nacional = numero.startsWith('55') && [12, 13].includes(numero.length) ? numero.slice(2) : numero;
   if (![10, 11].includes(nacional.length)) return null;
   const ddd = nacional.slice(0, 2);
   const local = nacional.slice(2);
   const formatos = local.length === 8
-    ? [local, ...( /^[6-9]/.test(local) ? ['9' + local] : [])]
+    ? [local, ...(/^[6-9]/.test(local) ? ['9' + local] : [])]
     : [local, ...(local.startsWith('9') ? [local.slice(1)] : [])];
   const variantes = formatos.flatMap(t => [ddd + t, '55' + ddd + t]);
   const digitosLocais = formatos.map(t => t.split('').join('[\\s.-]*')).join('|');
@@ -25,16 +23,18 @@ function telefonesDaConversa(conversa: any) {
 
 async function clientesPossiveis(db: any, conversa: any) {
   const empresa_id = conversa.empresa_id;
+  const telefone = String(conversa.cliente_telefone || '');
+  if (/@(?:g\.us|broadcast|lid)/i.test(telefone + ' ' + (conversa.whatsapp_id || '')) || /^(ig_|lid_)/i.test(telefone)) return [];
   if (conversa.cliente_id) {
     const vinculados = await db.Cliente.filter({ id: conversa.cliente_id, empresa_id }, 'id', 1);
     if (vinculados.length) return vinculados;
   }
   const telefones = telefonesDaConversa(conversa);
   if (!telefones) return [];
-  const telefone = { $in: telefones.variantes };
+  const telefoneVinculado = { $in: telefones.variantes };
   const [contatos, extras, cadastros] = await Promise.all([
-    db.ContatoWhatsapp.filter({ empresa_id, telefone }, '-updated_date', 100),
-    db.ClienteTelefone.filter({ empresa_id, telefone, status: { $ne: 'inativo' } }, '-updated_date', 100),
+    db.ContatoWhatsapp.filter({ empresa_id, telefone: telefoneVinculado }, '-updated_date', 100),
+    db.ClienteTelefone.filter({ empresa_id, telefone: telefoneVinculado, status: { $ne: 'inativo' } }, '-updated_date', 100),
     db.Cliente.filter({ empresa_id, $or: [
       { celular: telefones.formatado }, { telefone_fixo: telefones.formatado },
       { pj_celular: telefones.formatado }, { pj_telefone_fixo: telefones.formatado },
@@ -60,7 +60,7 @@ const statusContratado = new Set(['ativa', 'ativo', 'paga', 'pago', 'contemplada
 const rotuloStatus: Record<string, string> = { em_dia: 'Em dia', comissao_recebida: 'Comissão recebida', pago_pelo_banco: 'Pago pelo banco' };
 
 function item(origem: string, reg: any, campos: any) {
-  const status = String(campos.status || reg.status || '');
+  const status = String(campos.status || reg.status || '').trim().toLowerCase();
   return {
     id: origem + ':' + reg.id, produto: campos.produto, instituicao: campos.instituicao || '',
     descricao: campos.descricao || '', contrato: campos.contrato || '',
@@ -134,8 +134,9 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
       contrato: p.contrato, grupo: p.grupo, cota: p.cota, status: p.status_atual || p.status,
       caminho: p.produto === 'emprestimo' ? caminho('PropostaEmprestimoDetalhes', 'id', p.id) : '',
     });
-    if (statusContratado.has(p.status_atual) || statusContratado.has(p.status)) produtos.push(registro);
-    else if (!['perdida', 'cancelada', 'cancelado', 'reprovada', 'reprovado'].includes(p.status_atual || p.status)) andamento.push(registro);
+    const status = String(p.status_atual || p.status || '').trim().toLowerCase();
+    if (statusContratado.has(status)) produtos.push(registro);
+    else if (!['perdida', 'cancelada', 'cancelado', 'reprovada', 'reprovado'].includes(status)) andamento.push(registro);
   }
   for (const o of funil.filter(podeVerRegistro)) {
     andamento.push(item('funil', o, {
@@ -166,7 +167,7 @@ export default async function (req: Request) {
     const conversa = acesso.conversa;
     const db = base44.asServiceRole.entities;
     const vinculos = await db.Colaborador.filter({ empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo' }, 'id', 10);
-    const perfil = user.perfil || user.data?.perfil || vinculos[0]?.perfil || '';
+    const perfil = vinculos[0]?.perfil || user.perfil || user.data?.perfil || '';
     const ids = new Set([user.id, ...vinculos.map(v => v.id)]);
     const interno = equipe.includes(perfil);
     const podeVer = (reg: any) => interno || ids.has(reg.vendedor_id) || ids.has(reg.responsavel_id) || ids.has(reg.created_by_id);

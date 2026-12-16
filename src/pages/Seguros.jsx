@@ -41,6 +41,7 @@ export default function Seguros() {
   const [filtroStatus, setFiltroStatus] = useState('todos');
   const [filtroSeguradora, setFiltroSeguradora] = useState('todas');
   const queryClient = useQueryClient();
+  const propostaId = new URLSearchParams(window.location.search).get('proposta_id');
 
   useEffect(() => { loadUser(); }, []);
 
@@ -54,9 +55,9 @@ export default function Seguros() {
   };
 
   const { data: propostas = [], isLoading, refetch } = useQuery({
-    queryKey: ['propostas-seguro', empresaId],
+    queryKey: ['propostas-seguro', empresaId, propostaId],
     enabled: !!empresaId,
-    queryFn: () => base44.entities.PropostaSeguro.filter({ empresa_id: empresaId }, '-created_date', 2000),
+    queryFn: () => base44.entities.PropostaSeguro.filter({ empresa_id: empresaId, ...(propostaId ? { id: propostaId } : {}) }, '-created_date', propostaId ? 1 : 2000),
   });
 
   const { data: seguradoras = [] } = useQuery({
@@ -65,11 +66,9 @@ export default function Seguros() {
     queryFn: () => base44.entities.Seguradora.filter({ empresa_id: empresaId }, 'nome', 200),
   });
 
-  const propostaId = new URLSearchParams(window.location.search).get('proposta_id');
   const hoje = new Date();
 
   const propostasFiltradas = propostas.filter(p => {
-    if (propostaId && p.id !== propostaId) return false;
     if (filtroStatus !== 'todos' && p.status !== filtroStatus) return false;
     if (filtroSeguradora !== 'todas' && p.seguradora_id !== filtroSeguradora) return false;
     if (busca) {
@@ -99,8 +98,7 @@ export default function Seguros() {
   };
 
   const handleRenovar = async (p) => {
-    const propostaId = new URLSearchParams(window.location.search).get('proposta_id');
-  const hoje = new Date();
+    const hoje = new Date();
     const novaInicio = new Date(p.data_vencimento || hoje);
     novaInicio.setDate(novaInicio.getDate() + 1);
     const novaFim = new Date(novaInicio);

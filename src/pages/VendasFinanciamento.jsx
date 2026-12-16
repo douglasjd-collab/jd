@@ -31,16 +31,16 @@ export default function VendasFinanciamento() {
 
   const isSuperAdmin = user?.role === 'super_admin' || user?.perfil === 'super_admin';
 
+  const vendaId = new URLSearchParams(window.location.search).get('venda_id');
   const { data: vendas = [], isLoading } = useQuery({
-    queryKey: ['vendas-financiamento', empresaId, isSuperAdmin],
+    queryKey: ['vendas-financiamento', empresaId, isSuperAdmin, vendaId],
     enabled: !!user && (isSuperAdmin || !!empresaId),
     queryFn: async () => {
-      let vendasBase;
-      if (isSuperAdmin) {
-        vendasBase = await base44.entities.VendaBase.filter({ produto: 'FINANCIAMENTO' });
-      } else {
-        vendasBase = await base44.entities.VendaBase.filter({ empresa_id: empresaId, produto: 'FINANCIAMENTO' });
-      }
+      const vendasBase = await base44.entities.VendaBase.filter({
+        produto: 'FINANCIAMENTO',
+        ...(!isSuperAdmin ? { empresa_id: empresaId } : {}),
+        ...(vendaId ? { id: vendaId } : {}),
+      });
 
       const vendasComDetalhes = await Promise.all(
         vendasBase.map(async (vb) => {
@@ -52,9 +52,6 @@ export default function VendasFinanciamento() {
       return vendasComDetalhes;
     }
   });
-
-  const vendaId = new URLSearchParams(window.location.search).get('venda_id');
-  const vendasExibidas = vendaId ? vendas.filter(venda => venda.id === vendaId) : vendas;
 
   const statusColors = {
     em_andamento: 'bg-blue-100 text-blue-800',
@@ -101,7 +98,7 @@ export default function VendasFinanciamento() {
         <div className="flex items-center justify-center h-96">
           <Loader2 className="w-8 h-8 animate-spin text-slate-400" />
         </div>
-      ) : vendasExibidas.length === 0 ? (
+      ) : vendas.length === 0 ? (
         <Card>
           <CardContent className="text-center py-12">
             <CreditCard className="w-12 h-12 mx-auto mb-3 text-slate-300" />
@@ -110,7 +107,7 @@ export default function VendasFinanciamento() {
         </Card>
       ) : (
         <div className="grid gap-4">
-          {vendasExibidas.map((venda) => (
+          {vendas.map((venda) => (
             <Card key={venda.id} className="hover:shadow-lg transition-shadow">
               <CardContent className="p-6">
                 <div className="flex items-start justify-between mb-4">
