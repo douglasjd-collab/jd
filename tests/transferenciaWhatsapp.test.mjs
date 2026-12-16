@@ -149,3 +149,15 @@ test('ficha valida a autorização no próprio canal, sem depender da matriz int
   db.PermissaoWhatsappColaborador.filter = async () => { throw new Error('Indisponível'); };
   assert.equal((await shared.carregarConversaAutorizada(opcoes)).status, 503);
 });
+
+
+test('fila só repete uma validação temporária que aconteceu antes do envio', async () => {
+  const { atrasoValidacaoEnvio } = await import('../src/components/chat/filaEnvioStore.js');
+  const resposta = { codigo: 'VALIDACAO_ENVIO_TEMPORARIA', envio_iniciado: false, aguardar_segundos: 10 };
+  assert.equal(atrasoValidacaoEnvio(429, resposta), 10000);
+  assert.equal(atrasoValidacaoEnvio(503, { ...resposta, aguardar_segundos: 2 }), 2000);
+  assert.equal(atrasoValidacaoEnvio(403, resposta), null);
+  assert.equal(atrasoValidacaoEnvio(503, { ...resposta, envio_iniciado: true }), null);
+  assert.equal(atrasoValidacaoEnvio(503, {}), null);
+  assert.equal(atrasoValidacaoEnvio(undefined, resposta), null);
+});

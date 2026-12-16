@@ -59,6 +59,23 @@ Deno.serve(async (req) => {
       return Response.json({ error: 'numero_cliente é obrigatório' }, { status: 400 });
     }
 
+    const autorizado = await carregarConversaAutorizada({
+      base44, user, conversaId: conversa_id, consultarCanalDireto: true,
+    });
+    if ('erro' in autorizado) {
+      const temporario = autorizado.status === 429 || autorizado.status === 503;
+      const aguardarSegundos = autorizado.status === 429 ? 10 : 2;
+      return Response.json({
+        error: temporario ? 'Validação temporariamente indisponível. O envio ainda não foi iniciado.' : autorizado.erro,
+        success: false,
+        ...(temporario ? { codigo: 'VALIDACAO_ENVIO_TEMPORARIA', envio_iniciado: false, aguardar_segundos: aguardarSegundos } : {}),
+      }, {
+        status: autorizado.status,
+        ...(temporario ? { headers: { 'Retry-After': String(aguardarSegundos) } } : {}),
+      });
+    }
+    const conversaDoBanco = autorizado.conversa;
+
     // ── Encaminhar mídia: aceitar arquivo.url como alternativa ao base64 ──
     // Permite que o frontend encaminhe mídias já no storage sem baixá-las no browser
     // (evita problemas de CORS ebytes desnecessários no client).
@@ -97,11 +114,6 @@ Deno.serve(async (req) => {
     let empresaId = payload.empresa_id || user.empresa_id;
     let empresa = null;
 
-    const autorizado = await carregarConversaAutorizada({ base44, user, conversaId: conversa_id });
-    if ('erro' in autorizado) {
-      return Response.json({ error: autorizado.erro, success: false }, { status: autorizado.status });
-    }
-    const conversaDoBanco = autorizado.conversa;
     empresaId = conversaDoBanco.empresa_id;
 
     if (conversaDoBanco.transferencia_ativa_user_id) {

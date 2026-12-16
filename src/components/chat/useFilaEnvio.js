@@ -382,10 +382,19 @@ async function rodarPipeline(tempId, queryClient, pipelineRefs, aoConfirmarEnvio
     };
 
     let resp;
+    const invocarEnvio = () => base44.functions.invoke('enviarMensagemWhatsapp', payload);
     try {
-      resp = await base44.functions.invoke('enviarMensagemWhatsapp', payload);
+      try {
+        resp = await invocarEnvio();
+      } catch (erro) {
+        const espera = fila.atrasoValidacaoEnvio(erro?.response?.status, erro?.response?.data);
+        if (espera === null) throw erro;
+        await new Promise(resolve => setTimeout(resolve, espera + Math.random() * 500));
+        if (fila.getEnvio(tempId)?.estado !== 'enviando') return;
+        resp = await invocarEnvio();
+      }
     } catch (err) {
-      // Erro de rede — falhou, mas sem "isSuccess=false"
+      if (fila.getEnvio(tempId)?.estado === 'cancelado') return;
       const detalhe = err?.response?.data?.error || err?.response?.data?.details;
       fila.setErro(tempId, typeof detalhe === 'string' ? detalhe : (err?.message || 'Falha de comunicação com o servidor'));
       atualizarEnvioCache(queryClient, fila.getEnvio(tempId) || envio0);

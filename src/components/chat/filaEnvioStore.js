@@ -237,3 +237,12 @@ export function lerSnapshotPersistencia() {
     return Array.isArray(arr) ? arr : [];
   } catch (_) { return []; }
 }
+
+// Só repetimos automaticamente uma falha identificada pelo servidor como anterior
+// ao envio. Um erro de rede ou do provedor pode ocorrer após o WhatsApp receber.
+export function atrasoValidacaoEnvio(status, dados) {
+  if (![429, 503].includes(Number(status)) || dados?.codigo !== 'VALIDACAO_ENVIO_TEMPORARIA' ||
+      dados?.envio_iniciado !== false) return null;
+  const segundos = Number(dados.aguardar_segundos);
+  return (Number.isFinite(segundos) && segundos > 0 ? segundos : 10) * 1000;
+}
