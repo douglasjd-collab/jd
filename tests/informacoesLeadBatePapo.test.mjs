@@ -6,7 +6,7 @@ import test from 'node:test';
 const source = await readFile(new URL('../base44/functions/informacoesLeadBatePapo/entry.ts', import.meta.url), 'utf8');
 const mocked = source
   .replace(/^import .*?\n/gm, '')
-  .replace(/^const equipe/, 'const createClientFromRequest = req => req.base44;\nconst carregarConversaAutorizada = ({ base44 }) => base44.acesso;\nconst equipe');
+  .replace(/^const equipe/m, 'const createClientFromRequest = req => req.base44;\nconst carregarConversaAutorizada = ({ base44 }) => base44.acesso;\nconst equipe');
 const { default: informar } = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(mocked)).toString('base64'));
 
 function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = false } = {}) {
