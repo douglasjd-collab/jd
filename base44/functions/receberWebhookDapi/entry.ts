@@ -4,7 +4,7 @@ import { aplicarReciboDapi, expandirRecibosDapi } from '../../shared/recibosDapi
 import { registrarChamadaRecebidaDapi, finalizarChamadaDapi } from '../../shared/chamadaDapiShared.ts';
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
 import { processReactionDapi } from '../../shared/reactionDapiShared.ts';
-import { novaMensagemDeveReabrir } from '../../shared/reaberturaConversaShared.ts';
+import { atualizarAtendimentoDoCelular, buscarResponsavelDoCelular, camposAutorDoCelular } from '../../shared/atendimentoCelularShared.ts';
 import { marcarRecebidasAteResposta } from '../../shared/leituraRespostaShared.ts';
 import { metadadosMidiaDapi } from '../../shared/nomeMidiaShared.ts';
 
@@ -680,13 +680,14 @@ async function processarMensagemEnviadaPeloCelular(base44, connection, data, tel
 
     const conversas = await base44.entities.ConversaWhatsapp.filter({
       empresa_id: empresaId,
+      connection_id: connection.id,
       cliente_telefone: telefone
-    }, '-created_date', 1);
+    }, '-created_date', 20);
 
     const timestamp = data?.timestamp ? new Date(data.timestamp).toISOString() : new Date().toISOString();
     let conversa;
     if (conversas && conversas.length > 0) {
-      conversa = conversas[0];
+      conversa = conversas.find(c => c.atendimento_transferido_para_id || c.transferencia_ativa_user_id) || conversas[0];
     } else {
       const nomeContato = data?.to?.name || data?.name || telefone;
       conversa = await base44.entities.ConversaWhatsapp.create({
@@ -712,7 +713,10 @@ async function processarMensagemEnviadaPeloCelular(base44, connection, data, tel
     const jaExiste = wamid ? await base44.entities.MensagemWhatsapp.filter({
       empresa_id: empresaId, conversa_id: conversa.id, whatsapp_message_id: wamid,
     }, '-created_date', 1) : [];
-    if (!jaExiste.length) await base44.entities.MensagemWhatsapp.create({
+    if (jaExiste.length) return;
+    const colaboradorCelular = await buscarResponsavelDoCelular(base44.entities, connection);
+    await base44.entities.MensagemWhatsapp.create({
+      ...camposAutorDoCelular(colaboradorCelular),
       conversa_id: conversa.id,
       empresa_id: empresaId,
       remetente: 'vendedor',
@@ -726,27 +730,7 @@ async function processarMensagemEnviadaPeloCelular(base44, connection, data, tel
       status: 'enviada'
     });
 
-    // Responder pelo WhatsApp normal (celular) também move o cliente para "Em atendimento".
-    // Se a conversa estava Finalizada, a mensagem NOVA a reabre no mesmo registro
-    // (histórico, responsável e canal preservados). Mensagem antiga de sincronização
-    // de histórico não reabre.
-    const reabrirPorMensagemNova = novaMensagemDeveReabrir(conversa, timestamp);
-    if (reabrirPorMensagemNova) {
-      console.log(`🔓 Conversa finalizada ${conversa.id} reaberta por mensagem enviada pelo celular`);
-    }
-    const expiraAtendimento = conversa.responsavel_expira_em
-      && new Date(conversa.responsavel_expira_em) > new Date()
-      ? conversa.responsavel_expira_em
-      : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-    await base44.entities.ConversaWhatsapp.update(conversa.id, {
-      ...(reabrirPorMensagemNova ? { status: 'ativa' } : {}),
-      ultima_mensagem: String(texto).substring(0, 200),
-      data_ultima_mensagem: timestamp,
-      ultimo_remetente: 'vendedor',
-      responsavel_id: conversa.responsavel_id || 'whatsapp_celular',
-      responsavel_nome: conversa.responsavel_nome || connection.profile_name || 'Atendente (WhatsApp)',
-      responsavel_expira_em: expiraAtendimento,
-    });
+    await atualizarAtendimentoDoCelular(base44.entities, conversa, connection, colaboradorCelular, String(texto), timestamp);
 
     // Resposta enviada pelo celular NÃO apaga o alerta de mensagem não visualizada
     // no CRM: o atendente pode ter respondido sem abrir a conversa aqui.

@@ -139,6 +139,17 @@
           }
         }
       }
+    },
+    "colaborador_celular_id": {
+      "type": "string",
+      "description": "Colaborador titular do WhatsApp conectado, usado em mensagens enviadas fora do CRM.",
+      "rls": {
+        "update": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      }
     }
   },
   "required": [
