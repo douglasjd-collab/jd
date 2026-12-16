@@ -190,8 +190,17 @@ export default async function (req: Request) {
     const user = await base44.auth.me().catch(() => null);
     if (!user) return Response.json({ error: 'Sessão inválida' }, { status: 401 });
     const { conversa_id, cliente_id, acao } = await req.json();
-    const acesso = await carregarConversaAutorizada({ base44, user, conversaId: conversa_id });
-    if ('erro' in acesso) return Response.json({ error: acesso.erro }, { status: acesso.status });
+    const acesso = await consultar('autorização da conversa', async () => {
+      const resultado = await carregarConversaAutorizada({ base44, user, conversaId: conversa_id, consultarCanalDireto: true });
+      if ('erro' in resultado && resultado.status >= 500) {
+        throw Object.assign(new Error(resultado.erro), { status: resultado.status });
+      }
+      return resultado;
+    });
+    if ('erro' in acesso) {
+      console.info('[Informações do lead] Acesso recusado', acesso.status, acesso.motivo || '');
+      return Response.json({ error: acesso.erro }, { status: acesso.status });
+    }
     const conversa = acesso.conversa;
     const db = base44.asServiceRole.entities;
     const vinculos = await consultar<any[]>('perfil do atendente', () => db.Colaborador.filter({ empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo' }, 'id', 10));

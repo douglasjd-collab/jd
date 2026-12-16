@@ -139,9 +139,19 @@ export function podeAcessarConversa(acesso: AcessoWhatsapp, conversa: any): bool
 
 // Carrega a conversa com service role e valida o acesso do usuário.
 // Retorna { conversa } ou { erro, status } para a função responder.
-export async function carregarConversaAutorizada({ base44, user, conversaId }: { base44: any; user: any; conversaId: string }) {
+export async function carregarConversaAutorizada({ base44, user, conversaId, consultarCanalDireto = false }: {
+  base44: any; user: any; conversaId: string; consultarCanalDireto?: boolean;
+}) {
   if (!conversaId) return { erro: 'conversa_id é obrigatório', status: 400 } as const;
-  const conversa = await base44.asServiceRole.entities.ConversaWhatsapp.get(conversaId).catch(() => null);
+  const db = base44.asServiceRole.entities;
+  let conversa;
+  try {
+    conversa = await db.ConversaWhatsapp.get(conversaId);
+  } catch (erro: any) {
+    if (consultarCanalDireto && (erro?.status ?? erro?.response?.status) !== 404) {
+      return { erro: 'Não foi possível consultar esta conversa agora', status: 503 } as const;
+    }
+  }
   if (!conversa) return { erro: 'Conversa não encontrada', status: 404 } as const;
 
   const isGlobal = ['super_admin', 'master'].includes(user?.perfil || '');
@@ -149,19 +159,42 @@ export async function carregarConversaAutorizada({ base44, user, conversaId }: {
     const empresaUsuario = user?.empresa_id || user?.data?.empresa_id || null;
     const pertence = empresaUsuario
       ? conversa.empresa_id === empresaUsuario
-      : (await base44.asServiceRole.entities.Colaborador.filter({
+      : (await db.Colaborador.filter({
           empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo',
         }, 'id', 1)).length > 0;
     if (!pertence) {
-      return { erro: 'Sem permissão para esta conversa', status: 403 } as const;
+      return { erro: 'Sem permissão para esta conversa', status: 403, motivo: 'empresa' } as const;
     }
-    const acesso = await carregarAcessoWhatsapp({
-      db: base44.asServiceRole.entities,
-      user,
-      empresaId: conversa.empresa_id,
-    });
+
+    if (consultarCanalDireto && conversa.connection_id) {
+      const config = (await db.PermissaoWhatsappColaborador.filter({
+        empresa_id: conversa.empresa_id,
+        colaborador_user_id: user.id,
+        connection_id: conversa.connection_id,
+        ativo: true,
+      }, '-updated_date', 1).catch(() => []))[0];
+      if (config) {
+        const nivel = config.nivel_acesso;
+        const identidades = nivel === 'todas' || nivel === 'sem_acesso'
+          ? [] : await resolverIdentidades(db, user, conversa.empresa_id);
+        const acesso = {
+          mapa: { [conversa.connection_id]: nivel },
+          irrestrito: false,
+          conexoesPermitidas: nivel === 'sem_acesso' ? [] : [conversa.connection_id],
+          identidades,
+        };
+        return podeAcessarConversa(acesso, conversa)
+          ? { conversa } as const
+          : { erro: 'Sem permissão para esta conversa', status: 403, motivo: 'canal' } as const;
+      }
+    }
+
+    const acesso = await carregarAcessoWhatsapp({ db, user, empresaId: conversa.empresa_id });
+    if (acesso.erroLeitura && consultarCanalDireto) {
+      return { erro: 'Permissões temporariamente indisponíveis. Tente novamente.', status: 503 } as const;
+    }
     if (!podeAcessarConversa(acesso, conversa)) {
-      return { erro: 'Sem permissão para esta conversa', status: 403 } as const;
+      return { erro: 'Sem permissão para esta conversa', status: 403, motivo: 'canal' } as const;
     }
   }
 

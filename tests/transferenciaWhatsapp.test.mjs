@@ -113,3 +113,39 @@ test('transferência, repasse e devolução preservam conexão e restringem aces
   assert.equal(conversa.connection_id, 'origem');
 });
 
+
+
+test('ficha valida a autorização no próprio canal, sem depender da matriz inteira', async () => {
+  let nivel_acesso = 'todas';
+  let chamadas = 0;
+  const conversa = { id: 'chat', empresa_id: 'empresa', connection_id: 'douglas' };
+  const db = {
+    ConversaWhatsapp: { get: async () => conversa },
+    Colaborador: { filter: async () => [] },
+    PermissaoWhatsappColaborador: {
+      filter: async (filtro) => {
+        chamadas++;
+        assert.equal(filtro.connection_id, 'douglas');
+        assert.equal(filtro.colaborador_user_id, 'atendente');
+        return [{ nivel_acesso }];
+      },
+    },
+  };
+  const opcoes = {
+    base44: { asServiceRole: { entities: db } },
+    user: { id: 'atendente', empresa_id: 'empresa' },
+    conversaId: 'chat',
+    consultarCanalDireto: true,
+  };
+  assert.equal((await shared.carregarConversaAutorizada(opcoes)).conversa, conversa);
+  nivel_acesso = 'transferidas';
+  assert.equal((await shared.carregarConversaAutorizada(opcoes)).status, 403);
+  conversa.transferencia_ativa_user_id = 'atendente';
+  assert.equal((await shared.carregarConversaAutorizada(opcoes)).conversa, conversa);
+  nivel_acesso = 'sem_acesso';
+  assert.equal((await shared.carregarConversaAutorizada(opcoes)).status, 403);
+  assert.equal((await shared.carregarConversaAutorizada({ ...opcoes, user: { id: 'atendente', empresa_id: 'outra' } })).status, 403);
+  assert.equal(chamadas, 4);
+  db.PermissaoWhatsappColaborador.filter = async () => { throw new Error('Indisponível'); };
+  assert.equal((await shared.carregarConversaAutorizada(opcoes)).status, 503);
+});
