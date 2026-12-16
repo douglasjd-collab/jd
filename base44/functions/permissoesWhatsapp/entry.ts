@@ -8,7 +8,7 @@ import { carregarAcessoWhatsapp, parseMapaPermissoes } from '../../shared/acesso
 //   modo: 'salvar'  -> grava o nível de um colaborador em uma conexão
 // ═══════════════════════════════════════════════════════════════════════════
 
-const NIVEIS = ['sem_acesso', 'atribuidas', 'todas'];
+const NIVEIS = ['sem_acesso', 'atribuidas', 'transferidas', 'todas'];
 
 function ehAdministracao(user: any) {
   const perfil = String(user?.perfil || user?.data?.perfil || '');
@@ -208,7 +208,9 @@ export default async function (req: Request): Promise<Response> {
         connection_nome: conexao.nome || conexao.session_id || '',
         nivel_acesso,
         // Quando o campo não é enviado, o responsável padrão já gravado é mantido.
-        ...(responsavel_padrao === undefined ? {} : { responsavel_padrao: responsavel_padrao === true }),
+        ...(nivel_acesso === 'transferidas' || nivel_acesso === 'sem_acesso'
+          ? { responsavel_padrao: false }
+          : responsavel_padrao === undefined ? {} : { responsavel_padrao: responsavel_padrao === true }),
         ativo: true,
         atualizado_por_id: user.id,
         atualizado_por_nome: user.full_name || user.email || '',
@@ -252,16 +254,17 @@ async function sincronizarMapaUsuario(db: any, empresaId: string, userId: string
   );
   const mapa: Record<string, string> = {};
   for (const c of configs) {
-    if (c?.connection_id) mapa[c.connection_id] = c.nivel_acesso;
+    if (c?.connection_id && !mapa[c.connection_id]) mapa[c.connection_id] = c.nivel_acesso;
   }
   const restrito = Object.values(mapa).some((n) => n !== 'todas');
-  try {
-    await db.User.update(userId, {
-      // Só existe restrição quando alguma conexão não é "todas". Sem restrição o
-      // espelho fica vazio e o usuário mantém o acesso anterior (irrestrito).
-      whatsapp_permissoes_json: restrito ? JSON.stringify(mapa) : '{}',
-      whatsapp_restrito: restrito,
-    });
-  } catch (_) { /* mapa permanece apenas nos registros de permissão */ }
+  const temAcessoParcial = Object.values(mapa).includes('transferidas');
+  await db.User.update(userId, {
+    whatsapp_permissoes_json: restrito ? JSON.stringify(mapa) : '{}',
+    whatsapp_restrito: restrito,
+    whatsapp_transferencias_restrito: temAcessoParcial,
+    whatsapp_conexoes_todas: Object.keys(mapa).filter(id => mapa[id] === 'todas'),
+    whatsapp_conexoes_transferidas: Object.keys(mapa).filter(id => mapa[id] === 'transferidas'),
+    whatsapp_conexoes_atribuidas: Object.keys(mapa).filter(id => mapa[id] === 'atribuidas'),
+  });
   return parseMapaPermissoes(mapa);
 }

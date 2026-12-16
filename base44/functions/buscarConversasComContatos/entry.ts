@@ -143,14 +143,14 @@ Deno.serve(async (req) => {
       }
 
       // A transferência pertence à conversa exata, mesmo quando há duplicatas na conexão.
-      if (conversa.status === 'ativa' && conversa.atendimento_transferido_para_id) {
+      if (conversa.atendimento_transferido_para_id) {
         transferidasValidas.set(conversa.id, conversa);
         conversasPorTelNorm[chave] = conversa;
         continue;
       }
 
       const existente = conversasPorTelNorm[chave];
-      if (existente?.status === 'ativa' && existente.atendimento_transferido_para_id) continue;
+      if (existente?.atendimento_transferido_para_id) continue;
       if (!existente) {
         conversasPorTelNorm[chave] = conversa;
       } else {

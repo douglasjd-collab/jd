@@ -36,10 +36,11 @@
       "enum": [
         "sem_acesso",
         "atribuidas",
+        "transferidas",
         "todas"
       ],
       "default": "atribuidas",
-      "description": "sem_acesso = n\u00e3o v\u00ea nada da conex\u00e3o; atribuidas = somente conversas atribu\u00eddas/transferidas para ele; todas = todas as conversas da conex\u00e3o"
+      "description": "N\u00edvel de acesso \u00e0 conex\u00e3o: sem acesso, atribu\u00eddas, somente transferidas ou todas."
     },
     "responsavel_padrao": {
       "type": "boolean",

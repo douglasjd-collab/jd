@@ -167,7 +167,7 @@ export default function FinalizarAtendimentoDialog({
         responsavel_id: null,
         responsavel_nome: null,
         responsavel_expira_em: null,
-        atendimento_transferido_para_id: null,
+        
         atendimento_prioritario: false,
         prioritario_removido_por_id: finalizadoPorId,
         prioritario_removido_por_nome: finalizadoPorNome,
@@ -179,7 +179,7 @@ export default function FinalizarAtendimentoDialog({
       const encerramento = {
         status: 'encerrada', ia_atendendo: false,
         responsavel_id: null, responsavel_nome: null,
-        responsavel_expira_em: null, atendimento_transferido_para_id: null,
+        responsavel_expira_em: null, 
         atendimento_prioritario: false,
       };
       queryClient.setQueriesData({ queryKey: ['conversas-whatsapp', empresaId] }, (lista) =>

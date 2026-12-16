@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { carregarConversaAutorizada } from '../../shared/acessoWhatsappShared.ts';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Avisos de atendimento transferido para o usuário logado.
@@ -33,6 +34,11 @@ export default async function (req: Request): Promise<Response> {
       if (aviso.destino_user_id !== user.id) {
         return Response.json({ error: 'Aviso de outro usuário' }, { status: 403 });
       }
+      const acesso = await carregarConversaAutorizada({ base44, user, conversaId: aviso.conversa_id });
+      if ('erro' in acesso || (acesso.conversa.transferencia_ativa_user_id &&
+          acesso.conversa.transferencia_ativa_user_id !== user.id)) {
+        return Response.json({ error: 'Este atendimento foi devolvido ou repassado' }, { status: 403 });
+      }
       if (aviso.status === 'pendente') {
         await db.AvisoTransferenciaAtendimento.update(aviso.id, {
           status,
@@ -45,8 +51,16 @@ export default async function (req: Request): Promise<Response> {
     const pendentes = await db.AvisoTransferenciaAtendimento.filter(
       { destino_user_id: user.id, status: 'pendente' }, 'created_date', 20);
 
+    const autorizados = await Promise.all(pendentes.map(async (aviso: any) => {
+      const acesso = await carregarConversaAutorizada({ base44, user, conversaId: aviso.conversa_id });
+      if ('erro' in acesso) return null;
+      const atual = acesso.conversa;
+      return (atual.transferencia_ativa_user_id
+        ? atual.transferencia_ativa_user_id === user.id
+        : atual.atendimento_transferido_para_id === aviso.destino_colaborador_id) ? aviso : null;
+    }));
     return Response.json({
-      avisos: (pendentes || []).map((a: any) => ({
+      avisos: autorizados.filter(Boolean).map((a: any) => ({
         id: a.id,
         conversa_id: a.conversa_id,
         cliente_nome: a.cliente_nome || '',

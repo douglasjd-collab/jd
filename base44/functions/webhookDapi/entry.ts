@@ -855,7 +855,9 @@ async function processMessageReceived(base44, body, connection, empresaId) {
       base44.asServiceRole.entities.ConversaWhatsapp.filter({ empresa_id: empresaId, cliente_telefone }, '-created_date', 50)
     ));
     const _todasConversasTelefone = [...new Map(_resultadosTelefone.flat().map(c => [c.id, c])).values()];
-    const _daConexao = _todasConversasTelefone.find((c: any) => c.connection_id === connection.id) || null;
+    const _daConexao = _todasConversasTelefone.find((c: any) =>
+      c.connection_id === connection.id && c.transferencia_ativa_user_id
+    ) || _todasConversasTelefone.find((c: any) => c.connection_id === connection.id) || null;
     const _legadaSemConexao = _todasConversasTelefone.find((c: any) => !c.connection_id) || null;
     const conversas = [_daConexao || _legadaSemConexao].filter(Boolean);
 
@@ -901,11 +903,13 @@ async function processMessageReceived(base44, body, connection, empresaId) {
       // Se a conversa estava finalizada e o cliente mandou mensagem, reabrir e colocar em "Esperando"
       if (conversa.status === 'encerrada') {
         atualizarConversa.status = 'ativa';
-        atualizarConversa.responsavel_id = null;
-        atualizarConversa.responsavel_nome = null;
-        atualizarConversa.responsavel_user_id = null;
-        atualizarConversa.responsavel_expira_em = null;
-        Object.assign(atualizarConversa, camposReaberturaIA(conversa, connection, timestamp));
+        if (!conversa.transferencia_ativa_user_id) {
+          atualizarConversa.responsavel_id = null;
+          atualizarConversa.responsavel_nome = null;
+          atualizarConversa.responsavel_user_id = null;
+          atualizarConversa.responsavel_expira_em = null;
+        }
+        if (!conversa.transferencia_ativa_user_id) Object.assign(atualizarConversa, camposReaberturaIA(conversa, connection, timestamp));
       }
       _antesUltimaMensagem = conversa.ultima_mensagem;
       _antesUltimaMensagemEm = conversa.data_ultima_mensagem;

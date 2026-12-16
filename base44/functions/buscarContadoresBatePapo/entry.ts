@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     const agora = Date.now();
     const grupo = c => String(c.cliente_telefone || '').includes('@g.us') || String(c.whatsapp_id || '').includes('@g.us') || String(c.cliente_telefone || '').includes('@broadcast') || String(c.whatsapp_id || '').includes('@broadcast');
     const bloqueada = c => c.bloqueado === true || c.bloqueado === 'true';
-    const responsavelAtivo = c => !!c.responsavel_id && !!c.responsavel_expira_em && new Date(c.responsavel_expira_em).getTime() > agora;
+    const responsavelAtivo = c => !!c.atendimento_transferido_para_id || !!c.responsavel_id && !!c.responsavel_expira_em && new Date(c.responsavel_expira_em).getTime() > agora;
     const individual = c => !grupo(c) && !bloqueada(c);
     const espera = c => individual(c) && c.status === 'ativa' && !c.atendimento_prioritario && !responsavelAtivo(c) && c.ultimo_remetente === 'cliente';
     const atendimento = c => individual(c) && c.status === 'ativa' && !espera(c);

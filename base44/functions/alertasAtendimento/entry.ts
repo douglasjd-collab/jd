@@ -84,7 +84,6 @@ async function finalizarConversa({ db, conversa, user }: { db: any; conversa: an
     responsavel_id: null,
     responsavel_nome: null,
     responsavel_expira_em: null,
-    atendimento_transferido_para_id: null,
     atendimento_prioritario: false,
     prioritario_removido_por_id: idAtendente(user),
     prioritario_removido_por_nome: nomeAtendente(user),

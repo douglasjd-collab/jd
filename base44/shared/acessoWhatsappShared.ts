@@ -1,5 +1,3 @@
-import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-
 // ═══════════════════════════════════════════════════════════════════════════
 // Autorização de WhatsApp por colaborador e por conexão.
 //
@@ -15,7 +13,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 // um seletor global.
 // ═══════════════════════════════════════════════════════════════════════════
 
-export type NivelWhatsapp = 'sem_acesso' | 'atribuidas' | 'todas';
+export type NivelWhatsapp = 'sem_acesso' | 'atribuidas' | 'transferidas' | 'todas';
 
 export interface AcessoWhatsapp {
   irrestrito: boolean;
@@ -33,7 +31,7 @@ export function parseMapaPermissoes(bruto: any): Record<string, NivelWhatsapp> {
     if (!obj || typeof obj !== 'object') return {};
     const limpo: Record<string, NivelWhatsapp> = {};
     for (const [k, v] of Object.entries(obj)) {
-      if (v === 'sem_acesso' || v === 'atribuidas' || v === 'todas') limpo[k] = v;
+      if (v === 'sem_acesso' || v === 'atribuidas' || v === 'transferidas' || v === 'todas') limpo[k] = v;
     }
     return limpo;
   } catch (_) {
@@ -92,9 +90,10 @@ export async function carregarAcessoWhatsapp({ db, user, empresaId }: { db: any;
   // configs vem ordenado do mais recente para o mais antigo: o primeiro
   // registro de cada conexão é o válido (evita que uma configuração antiga
   // sobrescreva a atual).
+  const lidas = new Set<string>();
   for (const c of configs) {
-    if (!c?.connection_id) continue;
-    if (mapa[c.connection_id]) continue;
+    if (!c?.connection_id || lidas.has(c.connection_id)) continue;
+    lidas.add(c.connection_id);
     mapa[c.connection_id] = c.nivel_acesso;
   }
 
@@ -115,11 +114,15 @@ export function nivelNaConexao(acesso: AcessoWhatsapp, connectionId?: string | n
 // A conversa é acessível? Vale para listagem, histórico, anexos, busca,
 // contadores e envio — sempre pela conexão da própria conversa.
 export function podeAcessarConversa(acesso: AcessoWhatsapp, conversa: any): boolean {
-  if (!conversa) return false;
+  if (!conversa || acesso.erroLeitura) return false;
   if (acesso.irrestrito) return true;
 
   const nivel = nivelNaConexao(acesso, conversa.connection_id);
   if (nivel === 'todas') return true;
+  if (nivel === 'transferidas') {
+    return !!conversa.transferencia_ativa_user_id &&
+      acesso.identidades.includes(String(conversa.transferencia_ativa_user_id));
+  }
   if (nivel !== 'atribuidas') return false;
 
   const meus = new Set(acesso.identidades);
@@ -144,7 +147,12 @@ export async function carregarConversaAutorizada({ base44, user, conversaId }: {
   const isGlobal = ['super_admin', 'master'].includes(user?.perfil || '');
   if (!isGlobal) {
     const empresaUsuario = user?.empresa_id || user?.data?.empresa_id || null;
-    if (empresaUsuario && conversa.empresa_id !== empresaUsuario) {
+    const pertence = empresaUsuario
+      ? conversa.empresa_id === empresaUsuario
+      : (await base44.asServiceRole.entities.Colaborador.filter({
+          empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo',
+        }, 'id', 1)).length > 0;
+    if (!pertence) {
       return { erro: 'Sem permissão para esta conversa', status: 403 } as const;
     }
     const acesso = await carregarAcessoWhatsapp({
@@ -170,7 +178,7 @@ export async function responsavelPadraoDaConexao(db: any, empresaId: string, con
       '-updated_date',
       5
     );
-    const cfg = configs?.[0];
+    const cfg = configs.find((c: any) => ['todas', 'atribuidas'].includes(c.nivel_acesso));
     if (!cfg?.colaborador_id) return {};
     return {
       usuario_responsavel_id: cfg.colaborador_id,

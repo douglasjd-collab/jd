@@ -88,7 +88,7 @@ export default function ChatMessageFooter({
             className="bg-emerald-600 hover:bg-emerald-700 gap-1.5 text-white shrink-0"
             onClick={async () => {
               if (!canalSelecionado) { toast.error('Nenhum canal autorizado disponível.'); return; }
-              const dadosCanal = canalSelecionado.tipo === 'dapi'
+              const dadosCanal = conversaSelecionada.connection_id ? {} : canalSelecionado.tipo === 'dapi'
                 ? { tipo_conexao: 'dapi', canal_origem: 'dapi', provider: 'dapi', connection_id: canalSelecionado.value }
                 : { tipo_conexao: 'meta_oficial', canal_origem: 'meta', provider: 'whatsapp_meta', connection_id: canalSelecionado.value };
               await base44.entities.ConversaWhatsapp.update(conversaSelecionada.id, {
@@ -97,7 +97,7 @@ export default function ChatMessageFooter({
                 responsavel_id: null,
                 responsavel_nome: null,
                 responsavel_expira_em: null,
-                atendimento_transferido_para_id: null,
+                
               });
               queryClient.invalidateQueries({ queryKey: ['conversas-whatsapp', empresaId] });
               selecionarConversa({
@@ -107,7 +107,7 @@ export default function ChatMessageFooter({
                 responsavel_id: null,
                 responsavel_nome: null,
                 responsavel_expira_em: null,
-                atendimento_transferido_para_id: null,
+                
               });
               toast.success('✅ Conversa reaberta!');
             }}

@@ -101,9 +101,9 @@ export default function ConversaContextMenu({
         <DropdownMenuItem
           onClick={async () => {
             queryClient.setQueryData(['conversas-whatsapp', empresaId], (old = []) =>
-              old.map(cv => cv.id === conversa.id ? { ...cv, status: 'encerrada', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null, atendimento_transferido_para_id: null, atendimento_prioritario: false } : cv)
+              old.map(cv => cv.id === conversa.id ? { ...cv, status: 'encerrada', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null,  atendimento_prioritario: false } : cv)
             );
-            await base44.entities.ConversaWhatsapp.update(conversa.id, { status: 'encerrada', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null, atendimento_transferido_para_id: null, atendimento_prioritario: false });
+            await base44.entities.ConversaWhatsapp.update(conversa.id, { status: 'encerrada', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null,  atendimento_prioritario: false });
             queryClient.invalidateQueries({ queryKey: ['contadores-bate-papo', empresaId] });
             if (conversaSelecionada?.id === conversa.id) setConversaSelecionada(null);
             toast.success('✅ Conversa finalizada e movida para Finalizados');
@@ -118,9 +118,9 @@ export default function ConversaContextMenu({
         <DropdownMenuItem
           onClick={async () => {
             queryClient.setQueryData(['conversas-whatsapp', empresaId], (old = []) =>
-              old.map(cv => cv.id === conversa.id ? { ...cv, status: 'ativa', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null, atendimento_transferido_para_id: null } : cv)
+              old.map(cv => cv.id === conversa.id ? { ...cv, status: 'ativa', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null } : cv)
             );
-            await base44.entities.ConversaWhatsapp.update(conversa.id, { status: 'ativa', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null, atendimento_transferido_para_id: null });
+            await base44.entities.ConversaWhatsapp.update(conversa.id, { status: 'ativa', responsavel_id: null, responsavel_nome: null, responsavel_expira_em: null });
             toast.success('✅ Conversa reaberta');
           }}
           className="text-emerald-600 focus:text-emerald-700"

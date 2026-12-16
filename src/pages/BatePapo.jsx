@@ -319,7 +319,7 @@ export default function BatePapo() {
       setConversaSelecionada(atual => atual?.id === dados.conversaId ? {
         ...atual, status: 'encerrada', ia_atendendo: false,
         responsavel_id: null, responsavel_nome: null,
-        atendimento_transferido_para_id: null, atendimento_prioritario: false,
+        atendimento_prioritario: false,
       } : atual);
     };
     window.addEventListener('jd:conversa-finalizada', aoFinalizarExternamente);
@@ -493,7 +493,7 @@ export default function BatePapo() {
           },
           {
             $set: { status: 'encerrada', atendimento_prioritario: false },
-            $unset: { responsavel_id: '', responsavel_nome: '', responsavel_user_id: '', responsavel_expira_em: '', atendimento_transferido_para_id: '' },
+            $unset: { responsavel_id: '', responsavel_nome: '', responsavel_user_id: '', responsavel_expira_em: '' },
           }
         );
         hasMore = !!resp?.has_more;
@@ -1687,6 +1687,7 @@ export default function BatePapo() {
 
   // Verifica se ainda há atendente ativo (dentro dos 10 minutos)
   const atendenteDentroDoTempo = (c) => {
+    if (c.atendimento_transferido_para_id) return true;
     if (!c.responsavel_id || !c.responsavel_expira_em) return false;
     return new Date(c.responsavel_expira_em) > new Date();
   };

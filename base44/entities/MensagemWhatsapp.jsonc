@@ -245,5 +245,49 @@
     "delete": {
       "rule": "return user.perfil === 'admin' || user.perfil === 'super_admin';"
     }
+  },
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": null
+          }
+        },
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": false
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": null
+          }
+        },
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": false
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": null
+          }
+        },
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": false
+          }
+        }
+      ]
+    }
   }
 }

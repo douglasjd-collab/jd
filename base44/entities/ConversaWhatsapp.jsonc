@@ -257,6 +257,41 @@
     "ultima_origem_recebida": {
       "type": "string",
       "description": "\u00daltima origem de mensagem recebida (diagn\u00f3stico)"
+    },
+    "transferencia_ativa_user_id": {
+      "type": "string",
+      "description": "Usu\u00e1rio destinat\u00e1rio da transfer\u00eancia ativa.",
+      "rls": {
+        "update": {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        "create": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      }
+    },
+    "transferencia_origem": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Respons\u00e1vel para quem a conversa ser\u00e1 devolvida.",
+      "rls": {
+        "update": {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        "create": {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      }
     }
   },
   "required": [
@@ -265,16 +300,93 @@
   ],
   "security": {
     "read": {
-      "rule": "var u = user || {}; var dados = u.data || {}; var empresa = u.empresa_id || dados.empresa_id; var mapa = {}; try { mapa = JSON.parse(u.whatsapp_permissoes_json || dados.whatsapp_permissoes_json || '{}') || {}; } catch (e) { mapa = {}; } if (u.perfil === 'super_admin' || u.perfil === 'master') return true; if (!empresa) return true; if (record.empresa_id !== empresa) return false; var chaves = Object.keys(mapa); if (!chaves.length) { if (record.tipo_conexao === 'usuario' && record.colaborador_id) { if (['admin','gerente','funcionario'].indexOf(u.perfil) !== -1) return true; return record.colaborador_id === (u.colaborador_id || dados.colaborador_id); } return true; } var nivel = mapa[record.connection_id || ''] || 'sem_acesso'; if (nivel === 'todas') return true; if (nivel !== 'atribuidas') return false; var meus = [u.id, u.user_id, u.colaborador_id, dados.colaborador_id].filter(Boolean); var tem = function (v) { return !!v && meus.indexOf(v) !== -1; }; if (tem(record.usuario_responsavel_id) || tem(record.usuario_responsavel_user_id) || tem(record.responsavel_user_id)) return true; if (!record.responsavel_id) return false; if (tem(record.responsavel_id) || tem(record.atendimento_transferido_para_id)) return true; var pontual = []; try { pontual = JSON.parse(record.acesso_pontual_user_ids_json || '[]') || []; } catch (e) { pontual = []; } for (var i = 0; i < pontual.length; i++) { if (tem(pontual[i])) return true; } return false;"
+      "rule": "var u = user || {}; var dados = u.data || {}; var empresa = u.empresa_id || dados.empresa_id; var mapa = {}; try { mapa = JSON.parse(u.whatsapp_permissoes_json || dados.whatsapp_permissoes_json || '{}') || {}; } catch (e) { mapa = {}; } if (u.perfil === 'super_admin' || u.perfil === 'master') return true; if (!empresa) return true; if (record.empresa_id !== empresa) return false; var chaves = Object.keys(mapa); if (!chaves.length) { if (record.tipo_conexao === 'usuario' && record.colaborador_id) { if (['admin','gerente','funcionario'].indexOf(u.perfil) !== -1) return true; return record.colaborador_id === (u.colaborador_id || dados.colaborador_id); } return true; } var nivel = mapa[record.connection_id || ''] || 'sem_acesso'; if (nivel === 'todas') return true; if (nivel === 'transferidas') return !!u.id && record.transferencia_ativa_user_id === u.id; if (nivel !== 'atribuidas') return false; var meus = [u.id, u.user_id, u.colaborador_id, dados.colaborador_id].filter(Boolean); var tem = function (v) { return !!v && meus.indexOf(v) !== -1; }; if (tem(record.usuario_responsavel_id) || tem(record.usuario_responsavel_user_id) || tem(record.responsavel_user_id)) return true; if (!record.responsavel_id) return false; if (tem(record.responsavel_id) || tem(record.atendimento_transferido_para_id)) return true; var pontual = []; try { pontual = JSON.parse(record.acesso_pontual_user_ids_json || '[]') || []; } catch (e) { pontual = []; } for (var i = 0; i < pontual.length; i++) { if (tem(pontual[i])) return true; } return false;"
     },
     "create": {
       "rule": "if (user.perfil === 'super_admin' || user.perfil === 'master') return true; var empresa = user.empresa_id || (user.data || {}).empresa_id; if (!empresa) return false; return record.empresa_id === empresa;"
     },
     "update": {
-      "rule": "var u = user || {}; var dados = u.data || {}; var empresa = u.empresa_id || dados.empresa_id; var mapa = {}; try { mapa = JSON.parse(u.whatsapp_permissoes_json || dados.whatsapp_permissoes_json || '{}') || {}; } catch (e) { mapa = {}; } if (u.perfil === 'super_admin' || u.perfil === 'master') return true; if (!empresa) return true; if (record.empresa_id !== empresa) return false; var chaves = Object.keys(mapa); if (!chaves.length) return true; var nivel = mapa[record.connection_id || ''] || 'sem_acesso'; if (nivel === 'todas') return true; if (nivel !== 'atribuidas') return false; var meus = [u.id, u.user_id, u.colaborador_id, dados.colaborador_id].filter(Boolean); var tem = function (v) { return !!v && meus.indexOf(v) !== -1; }; if (tem(record.usuario_responsavel_id) || tem(record.usuario_responsavel_user_id) || tem(record.responsavel_user_id)) return true; if (!record.responsavel_id) return false; if (tem(record.responsavel_id) || tem(record.atendimento_transferido_para_id)) return true; var pontual = []; try { pontual = JSON.parse(record.acesso_pontual_user_ids_json || '[]') || []; } catch (e) { pontual = []; } for (var i = 0; i < pontual.length; i++) { if (tem(pontual[i])) return true; } return false;"
+      "rule": "var u = user || {}; var dados = u.data || {}; var empresa = u.empresa_id || dados.empresa_id; var mapa = {}; try { mapa = JSON.parse(u.whatsapp_permissoes_json || dados.whatsapp_permissoes_json || '{}') || {}; } catch (e) { mapa = {}; } if (u.perfil === 'super_admin' || u.perfil === 'master') return true; if (!empresa) return true; if (record.empresa_id !== empresa) return false; var chaves = Object.keys(mapa); if (!chaves.length) return true; var nivel = mapa[record.connection_id || ''] || 'sem_acesso'; if (nivel === 'todas') return true; if (nivel === 'transferidas') return !!u.id && record.transferencia_ativa_user_id === u.id; if (nivel !== 'atribuidas') return false; var meus = [u.id, u.user_id, u.colaborador_id, dados.colaborador_id].filter(Boolean); var tem = function (v) { return !!v && meus.indexOf(v) !== -1; }; if (tem(record.usuario_responsavel_id) || tem(record.usuario_responsavel_user_id) || tem(record.responsavel_user_id)) return true; if (!record.responsavel_id) return false; if (tem(record.responsavel_id) || tem(record.atendimento_transferido_para_id)) return true; var pontual = []; try { pontual = JSON.parse(record.acesso_pontual_user_ids_json || '[]') || []; } catch (e) { pontual = []; } for (var i = 0; i < pontual.length; i++) { if (tem(pontual[i])) return true; } return false;"
     },
     "delete": {
       "rule": "if (user.perfil === 'super_admin' || user.perfil === 'master') return true; return user.perfil === 'admin';"
+    }
+  },
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "$and": [
+            {
+              "data.empresa_id": "{{user.data.empresa_id}}"
+            },
+            {
+              "$or": [
+                {
+                  "data.connection_id": {
+                    "$in": "{{user.data.whatsapp_conexoes_todas}}"
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "data.connection_id": {
+                        "$in": "{{user.data.whatsapp_conexoes_transferidas}}"
+                      }
+                    },
+                    {
+                      "data.transferencia_ativa_user_id": "{{user.id}}"
+                    }
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "data.connection_id": {
+                        "$in": "{{user.data.whatsapp_conexoes_atribuidas}}"
+                      }
+                    },
+                    {
+                      "$or": [
+                        {
+                          "data.responsavel_user_id": "{{user.id}}"
+                        },
+                        {
+                          "data.usuario_responsavel_user_id": "{{user.id}}"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": null
+          }
+        },
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": false
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": null
+          }
+        },
+        {
+          "user_condition": {
+            "data.whatsapp_transferencias_restrito": false
+          }
+        }
+      ]
     }
   }
 }

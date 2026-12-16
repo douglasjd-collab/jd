@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 const NIVEIS = [
   { valor: 'sem_acesso', rotulo: 'Sem acesso' },
   { valor: 'atribuidas', rotulo: 'Somente atribuídas' },
+  { valor: 'transferidas', rotulo: 'Somente conversas transferidas' },
   { valor: 'todas', rotulo: 'Todas da conexão' },
 ];
 
@@ -140,7 +141,7 @@ export default function PermissoesWhatsappModal({ open, onOpenChange, empresaId 
                           <div className="flex items-center gap-1.5">
                             <Select
                               value={atual.nivel_acesso}
-                              onValueChange={valor => salvar(colaborador, conexao, valor, atual.responsavel_padrao === true)}
+                              onValueChange={valor => salvar(colaborador, conexao, valor, atual.responsavel_padrao === true && valor !== 'transferidas')}
                               disabled={salvando === id}
                             >
                               <SelectTrigger className="h-8 w-[170px] text-xs">
@@ -157,7 +158,7 @@ export default function PermissoesWhatsappModal({ open, onOpenChange, empresaId 
                             <button
                               type="button"
                               title={atual.responsavel_padrao ? 'Responsável padrão das novas conversas' : 'Definir como responsável padrão'}
-                              disabled={salvando === id || atual.nivel_acesso === 'sem_acesso'}
+                              disabled={salvando === id || ['sem_acesso', 'transferidas'].includes(atual.nivel_acesso)}
                               onClick={() => salvar(colaborador, conexao, atual.nivel_acesso, atual.responsavel_padrao !== true)}
                               className={`rounded p-1 disabled:opacity-30 ${atual.responsavel_padrao ? 'text-amber-500' : 'text-slate-300 hover:text-amber-500'}`}
                             >
