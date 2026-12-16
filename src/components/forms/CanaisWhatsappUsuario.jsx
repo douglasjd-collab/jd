@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
-import { nivelEfetivo, montarPlano, rotuloNivel, perfilTemAcessoPadrao } from './canaisWhatsappHelper';
+import { nivelEfetivo, montarPlano, rotuloNivel, perfilTemAcessoPadrao, NIVEIS_WHATSAPP } from './canaisWhatsappHelper';
 import ExcluirCanalWhatsappButton from './ExcluirCanalWhatsappButton';
 
 // Canais de WhatsApp liberados para o usuário. Grava direto na permissão por
@@ -28,7 +29,8 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil
     const livre = Object.keys(mapaAtual).length === 0 && liberadoPorPadrao;
     onSelecaoChange({
       conexoes: lista.map((c) => c.id),
-      selecionados: lista.filter((c) => nivelEfetivo(mapaAtual, c.id, livre) !== 'sem_acesso').map((c) => c.id),
+      niveis: Object.fromEntries(lista.map((c) => [c.id, nivelEfetivo(mapaAtual, c.id, livre)])),
+      inicializar: Object.keys(mapaAtual).length === 0,
     });
   }, [onSelecaoChange, liberadoPorPadrao]);
 
@@ -53,6 +55,7 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil
       (data?.permissoes || [])
         .filter((p) => p.colaborador_id === colaboradorId)
         .forEach((p) => {
+          if (proximoMapa[p.connection_id]) return;
           proximoMapa[p.connection_id] = p.nivel_acesso;
           proximosResponsaveis[p.connection_id] = p.responsavel_padrao === true;
         });
@@ -71,9 +74,9 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil
     void carregar();
   }, [carregar]);
 
-  const alternar = async (conexao, ativo) => {
+  const alterarNivel = async (conexao, novoNivel) => {
     if (!podeEditar || salvando || carregando) return;
-    const { desejado, plano } = montarPlano({ conexoes, mapa, alvoId: conexao.id, ativo, liberadoPorPadrao });
+    const { desejado, plano } = montarPlano({ conexoes, mapa, alvoId: conexao.id, novoNivel, liberadoPorPadrao });
     setMapa(desejado);
     publicarSelecao(conexoes, desejado);
     // Novo usuário: a seleção é aplicada quando o convite for concluído.
@@ -88,7 +91,7 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil
           colaborador_id: colaboradorId,
           connection_id: item.connection_id,
           nivel_acesso: item.nivel_acesso,
-          responsavel_padrao: item.nivel_acesso === 'sem_acesso' ? false : responsaveis[item.connection_id] === true,
+          responsavel_padrao: ['sem_acesso', 'transferidas'].includes(item.nivel_acesso) ? false : responsaveis[item.connection_id] === true,
         });
         if (data?.error) throw new Error(data.error);
       }
@@ -125,7 +128,7 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil
     <div className="space-y-2">
       {irrestrito && (
         <p className="text-[11px] text-amber-700">
-          Sem restrição: hoje este usuário acessa todos os canais. Desmarque um canal para bloqueá-lo.
+          Este usuário tem acesso a todos os canais por padrão.
         </p>
       )}
       {semRegistros && !liberadoPorPadrao && (
@@ -138,19 +141,21 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil
           const nivel = nivelEfetivo(mapa, conexao.id, irrestrito);
           const liberado = nivel !== 'sem_acesso';
           return (
-            <label
+            <div
               key={conexao.id}
-              htmlFor={`canal-${conexao.id}`}
               className={`flex items-center gap-2 rounded-md border px-2.5 py-2 transition-colors ${
                 liberado ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200 bg-slate-50'
-              } ${podeEditar && !salvando ? 'cursor-pointer' : 'cursor-not-allowed opacity-90'}`}
+              }`}
             >
-              <Checkbox
-                id={`canal-${conexao.id}`}
-                checked={liberado}
-                disabled={!podeEditar || salvando}
-                onCheckedChange={(v) => alternar(conexao, v === true)}
-              />
+              {!colaboradorId && (
+                <Checkbox
+                  id={`canal-${conexao.id}`}
+                  aria-label={conexao.nome || 'Canal WhatsApp'}
+                  checked={liberado}
+                  disabled={!podeEditar || salvando}
+                  onCheckedChange={(v) => alterarNivel(conexao, v === true ? 'todas' : 'sem_acesso')}
+                />
+              )}
               <Smartphone className={`h-3.5 w-3.5 shrink-0 ${liberado ? 'text-emerald-600' : 'text-slate-400'}`} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-xs font-medium text-slate-800">
@@ -160,17 +165,35 @@ export default function CanaisWhatsappUsuario({ colaboradorId, empresaId, perfil
                   {conexao.phone_number || conexao.session_id || ''}
                 </span>
               </span>
-              <Badge
-                className={`shrink-0 text-[10px] ${
-                  liberado ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
-                }`}
-              >
-                {rotuloNivel(nivel)}
-              </Badge>
+              {colaboradorId ? (
+                <Select
+                  value={nivel}
+                  onValueChange={(valor) => alterarNivel(conexao, valor)}
+                  disabled={!podeEditar || salvando}
+                >
+                  <SelectTrigger
+                    aria-label={`Nível de acesso a ${conexao.nome || conexao.session_id}`}
+                    className={`h-7 w-[135px] shrink-0 border-slate-200 text-[11px] ${nivel === 'transferidas'
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-white'}`}
+                  >
+                    <SelectValue>{rotuloNivel(nivel)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(NIVEIS_WHATSAPP).map(([valor, rotulo]) => (
+                      <SelectItem key={valor} value={valor}>
+                        {valor === 'transferidas' ? 'Acesso parcial · Só conversas transferidas' : rotulo}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Badge variant="secondary" className="shrink-0 text-[10px]">{rotuloNivel(nivel)}</Badge>
+              )}
               {podeExcluir && (
                 <ExcluirCanalWhatsappButton conexao={conexao} onExcluido={carregar} />
               )}
-            </label>
+            </div>
           );
         })}
       </div>

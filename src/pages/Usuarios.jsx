@@ -75,7 +75,7 @@ export default function Usuarios() {
   const [filialModalOpen, setFilialModalOpen] = useState(false);
   const [usuarioFilial, setUsuarioFilial] = useState(null);
   const [empresasExpandidas, setEmpresasExpandidas] = useState(new Set());
-  const [canaisWhatsapp, setCanaisWhatsapp] = useState({ conexoes: [], selecionados: [] });
+  const [canaisWhatsapp, setCanaisWhatsapp] = useState({ conexoes: [], niveis: {}, inicializar: false });
   const queryClient = useQueryClient();
 
   useEffect(() => {
@@ -221,19 +221,18 @@ export default function Usuarios() {
       const usuarioAntigo = usuarios.find(u => u.id === id);
       await base44.entities.Colaborador.update(id, data);
 
-      // Canais de WhatsApp: grava o que ficou marcado no formulário. É isso que
-      // mantém o padrão desmarcado (vendedor/parceiro) valendo no acesso e nos avisos.
-      if (canais?.conexoes?.length && usuarioAntigo?.user_id && usuarioAntigo.user_id !== 'pending') {
+      // As alterações de acesso são persistidas na própria aba. Somente
+      // materialize os valores padrão aqui se ainda não houver configuração.
+      if (canais?.inicializar && canais.conexoes.length && usuarioAntigo?.user_id && usuarioAntigo.user_id !== 'pending') {
         try {
           for (const connectionId of canais.conexoes) {
-            const liberado = canais.selecionados.includes(connectionId);
+            const nivel = canais.niveis[connectionId];
             await base44.functions.invoke('permissoesWhatsapp', {
               modo: 'salvar',
               empresa_id: data.empresa_id || usuarioAntigo.empresa_id,
               colaborador_id: id,
               connection_id: connectionId,
-              nivel_acesso: liberado ? 'todas' : 'sem_acesso',
-              responsavel_padrao: liberado ? undefined : false,
+              nivel_acesso: nivel,
             });
           }
         } catch (e) {
@@ -413,7 +412,7 @@ export default function Usuarios() {
                 empresa_id: resData.colaborador.empresa_id || normalizedData.empresa_id,
                 colaborador_id: resData.colaborador.id,
                 connection_id: connectionId,
-                nivel_acesso: canaisWhatsapp.selecionados.includes(connectionId) ? 'todas' : 'sem_acesso',
+                nivel_acesso: canaisWhatsapp.niveis[connectionId],
                 responsavel_padrao: false,
               });
             }
@@ -421,7 +420,7 @@ export default function Usuarios() {
             toast.error('Usuário criado, mas não foi possível aplicar os canais de WhatsApp.');
           }
         }
-        setCanaisWhatsapp({ conexoes: [], selecionados: [] });
+        setCanaisWhatsapp({ conexoes: [], niveis: {}, inicializar: false });
 
         // Atualizar lista
         await queryClient.invalidateQueries({ queryKey: ['usuarios'] });

@@ -384,7 +384,9 @@ export default function UsuarioForm({ open, onOpenChange, usuario, onSubmit, isL
                         <MessageSquare className="w-3 h-3" /> Canais de WhatsApp liberados
                       </p>
                       <p className="mb-2 text-xs text-slate-500">
-                        Marque os canais que este usuário pode atender. Os canais desmarcados ficam bloqueados.
+                        {usuario?.id
+                          ? 'Escolha o nível de acesso por canal. Acesso parcial libera somente as conversas transferidas para este usuário.'
+                          : 'Marque os canais que este usuário pode atender. Os canais desmarcados ficam bloqueados.'}
                       </p>
                       <CanaisWhatsappUsuario
                         colaboradorId={usuario?.id || null}

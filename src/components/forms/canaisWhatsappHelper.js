@@ -22,7 +22,7 @@ export const perfilTemAcessoPadrao = (perfil) => PERFIS_COM_ACESSO_PADRAO.includ
 export const nivelEfetivo = (mapa, conexaoId, liberadoPorPadrao) =>
   mapa?.[conexaoId] || (liberadoPorPadrao ? 'todas' : 'sem_acesso');
 
-export function montarPlano({ conexoes = [], mapa = {}, alvoId, ativo, liberadoPorPadrao = true }) {
+export function montarPlano({ conexoes = [], mapa = {}, alvoId, novoNivel, liberadoPorPadrao = true }) {
   const semRegistros = Object.keys(mapa || {}).length === 0;
   const padraoLiberado = semRegistros && liberadoPorPadrao;
   const desejado = {};
@@ -33,7 +33,7 @@ export function montarPlano({ conexoes = [], mapa = {}, alvoId, ativo, liberadoP
       desejado[c.id] = atual;
       return;
     }
-    desejado[c.id] = ativo ? (atual === 'sem_acesso' ? 'todas' : atual) : 'sem_acesso';
+    desejado[c.id] = novoNivel;
   });
 
   // Sem nenhum registro, grava todos os canais de uma vez: é o que transforma o
@@ -45,8 +45,11 @@ export function montarPlano({ conexoes = [], mapa = {}, alvoId, ativo, liberadoP
   return { desejado, plano };
 }
 
-export const rotuloNivel = (nivel) => {
-  if (nivel === 'todas') return 'Todas as conversas';
-  if (nivel === 'atribuidas') return 'Somente atribuídas';
-  return 'Bloqueado';
+export const NIVEIS_WHATSAPP = {
+  sem_acesso: 'Bloqueado',
+  transferidas: 'Acesso parcial',
+  atribuidas: 'Somente atribuídas',
+  todas: 'Todas as conversas',
 };
+
+export const rotuloNivel = (nivel) => NIVEIS_WHATSAPP[nivel] || NIVEIS_WHATSAPP.sem_acesso;
