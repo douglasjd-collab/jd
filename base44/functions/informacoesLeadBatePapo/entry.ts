@@ -1,6 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { carregarConversaAutorizada } from '../../shared/acessoWhatsappShared.ts';
 
+const perfisComEscopo = ['vendedor', 'parceiro'];
 const equipe = ['admin', 'gerente', 'master', 'super_admin', 'colaborador', 'funcionario', 'colaborador_vendedor'];
 const nomeCliente = (c: any) => c.nome_completo || c.pj_razao_social || c.pj_nome_fantasia || 'Cliente';
 const digitos = (s: any) => String(s || '').replace(/\D/g, '');
@@ -30,7 +31,7 @@ async function consultar<T>(origem: string, carregar: () => Promise<T>): Promise
     return await carregar();
   } catch (erro) {
     const status = statusConsulta(erro);
-    if (status !== 0 && status !== 429 && status < 500) {
+    if (status === 429 || (status !== 0 && status < 500)) {
       console.warn('[Informações do lead] Consulta recusada', origem, status);
       throw erro;
     }
@@ -107,14 +108,28 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
         { cliente_id: cliente.id }, { cliente_id: { $in: [null, ''] }, cliente_cpf: { $in: documentos } },
       ] }
     : filtro;
-  const fontes = await Promise.allSettled([
-    consultar<any[]>('vendas de consórcio', () => db.Venda.filter(filtroComDocumento, '-data_venda', 100)),
-    consultar<any[]>('vendas por produto', () => db.VendaBase.filter(filtro, '-data_venda', 100)),
-    consultar<any[]>('seguros', () => db.PropostaSeguro.filter(filtroComDocumento, '-created_date', 100)),
-    consultar<any[]>('financiamentos', () => db.FinanciamentoVeiculo.filter(filtroComDocumento, '-created_date', 100)),
-    consultar<any[]>('propostas', () => db.Proposta.filter(filtroComDocumento, '-data_venda', 100)),
-    consultar<any[]>('funil', () => db.Oportunidade.filter({ ...filtro, status: 'aberta' }, '-created_date', 100)),
-  ]);
+  const consultas = [
+    ['vendas de consórcio', () => db.Venda.filter(filtroComDocumento, '-data_venda', 100)],
+    ['vendas por produto', () => db.VendaBase.filter(filtro, '-data_venda', 100)],
+    ['seguros', () => db.PropostaSeguro.filter(filtroComDocumento, '-created_date', 100)],
+    ['financiamentos', () => db.FinanciamentoVeiculo.filter(filtroComDocumento, '-created_date', 100)],
+    ['propostas', () => db.Proposta.filter(filtroComDocumento, '-data_venda', 100)],
+    ['funil', () => db.Oportunidade.filter({ ...filtro, status: 'aberta' }, '-created_date', 100)],
+  ] as const;
+  const fontes: PromiseSettledResult<any[]>[] = [];
+  let limiteAtingido = false;
+  for (const [nome, carregar] of consultas) {
+    if (limiteAtingido) {
+      fontes.push({ status: 'rejected', reason: null });
+      continue;
+    }
+    try {
+      fontes.push({ status: 'fulfilled', value: await consultar<any[]>(nome, carregar) });
+    } catch (erro) {
+      limiteAtingido = statusConsulta(erro) === 429;
+      fontes.push({ status: 'rejected', reason: erro });
+    }
+  }
   const [vendas, bases, seguros, financiamentos, propostas, funil] = fontes.map(valorConsulta);
   const produtos = vendas.filter(podeVerRegistro).map(v => item('venda', v, {
     produto: 'Consórcio', instituicao: v.administradora_nome, descricao: tipoBem[v.tipo],
@@ -122,7 +137,7 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
   }));
   const andamento = [];
   const basesPermitidas = bases.filter(podeVerRegistro);
-  const detalhes = await Promise.allSettled(Object.entries(produtoBase).map(async ([tipo, config]) => {
+  const detalhes = limiteAtingido ? [] : await Promise.allSettled(Object.entries(produtoBase).map(async ([tipo, config]) => {
     const ids = basesPermitidas.filter(v => v.produto === tipo).map(v => v.id);
     return ids.length ? consultar<any[]>(config.entidade, () => db[config.entidade].filter({ venda_base_id: { $in: ids } }, '-created_date', 100)) : [];
   }));
@@ -181,7 +196,7 @@ async function resumoProdutos(db: any, cliente: any, podeVerRegistro: (reg: any)
     chaves.add(chave);
     return true;
   });
-  return { produtos: produtosUnicos, andamento, consulta_parcial: [...fontes, ...detalhes].some(fonte => fonte.status === 'rejected') };
+  return { produtos: produtosUnicos, andamento, consulta_parcial: [...fontes, ...detalhes].some(fonte => fonte.status === 'rejected'), limite_atingido: limiteAtingido };
 }
 
 export default async function (req: Request) {
@@ -199,13 +214,21 @@ export default async function (req: Request) {
     });
     if ('erro' in acesso) {
       console.info('[Informações do lead] Acesso recusado', acesso.status, acesso.motivo || '');
-      return Response.json({ error: acesso.erro }, { status: acesso.status });
+      return Response.json({ error: acesso.erro }, { status: acesso.status, headers: acesso.status === 429 ? { 'Retry-After': '10' } : undefined });
     }
     const conversa = acesso.conversa;
     const db = base44.asServiceRole.entities;
-    const vinculos = await consultar<any[]>('perfil do atendente', () => db.Colaborador.filter({ empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo' }, 'id', 10));
-    const perfil = vinculos[0]?.perfil || user.perfil || user.data?.perfil || '';
-    const ids = new Set([user.id, ...vinculos.map(v => v.id)]);
+    const perfilSessao = user.perfil || user.data?.perfil || '';
+    const empresaSessao = user.empresa_id || user.data?.empresa_id;
+    const colaboradorSessao = user.colaborador_id || user.data?.colaborador_id;
+    const sessaoComEscopo = empresaSessao === conversa.empresa_id &&
+      (equipe.includes(perfilSessao) || (perfisComEscopo.includes(perfilSessao) && colaboradorSessao));
+    const vinculos = sessaoComEscopo ? [] : await consultar<any[]>('perfil do atendente', () =>
+      db.Colaborador.filter({ empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo' }, 'id', 10)
+    );
+    const perfil = vinculos[0]?.perfil || perfilSessao;
+    const ids = new Set([user.id, ...(sessaoComEscopo && colaboradorSessao ? [colaboradorSessao] : []), ...vinculos.map(v => v.id)]);
+
     const interno = equipe.includes(perfil);
     const podeVer = (reg: any) => interno || ids.has(reg.vendedor_id) || ids.has(reg.responsavel_id) || ids.has(reg.created_by_id);
     const candidatos = (await clientesPossiveis(db, conversa)).filter(podeVer);
@@ -221,17 +244,23 @@ export default async function (req: Request) {
     if (!cliente) return Response.json({
       candidatos: candidatos.map(c => ({ id: c.id, nome: nomeCliente(c) })),
     });
-    return Response.json({
-      cliente: {
-        id: cliente.id, nome: nomeCliente(cliente),
-        cpf_mascarado: cpf.length === 11 ? '***.***.***-' + cpf.slice(-2) : null,
-        pode_revelar_cpf: interno && cpf.length === 11,
-        data_nascimento: interno ? cliente.data_nascimento || null : null,
-      },
-      ...(await resumoProdutos(db, cliente, podeVer)),
-    }, { headers: { 'Cache-Control': 'no-store' } });
+    const dados = {
+      id: cliente.id, nome: nomeCliente(cliente),
+      cpf_mascarado: cpf.length === 11 ? '***.***.***-' + cpf.slice(-2) : null,
+      pode_revelar_cpf: interno && cpf.length === 11,
+      data_nascimento: interno ? cliente.data_nascimento || null : null,
+    };
+    if (acao === 'resumo_cadastro') {
+      return Response.json({ cliente: dados }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+    const produtos = await resumoProdutos(db, cliente, podeVer);
+    return Response.json({ cliente: dados, ...produtos }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (erro) {
-    console.warn('[Informações do lead] Falha ao carregar a ficha', statusConsulta(erro));
+    const status = statusConsulta(erro);
+    console.warn('[Informações do lead] Falha ao carregar a ficha', status);
+    if (status === 429) {
+      return Response.json({ error: 'Limite temporário de consultas ao CRM' }, { status, headers: { 'Retry-After': '10' } });
+    }
     return Response.json({ error: 'Não foi possível carregar a ficha do cliente' }, { status: 503 });
   }
 }

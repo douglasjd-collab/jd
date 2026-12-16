@@ -148,6 +148,9 @@ export async function carregarConversaAutorizada({ base44, user, conversaId, con
   try {
     conversa = await db.ConversaWhatsapp.get(conversaId);
   } catch (erro: any) {
+    if (consultarCanalDireto && Number(erro?.status ?? erro?.response?.status) === 429) {
+      return { erro: 'Limite temporário de consultas ao CRM', status: 429 } as const;
+    }
     if (consultarCanalDireto && (erro?.status ?? erro?.response?.status) !== 404) {
       return { erro: 'Não foi possível consultar esta conversa agora', status: 503 } as const;
     }
@@ -167,12 +170,19 @@ export async function carregarConversaAutorizada({ base44, user, conversaId, con
     }
 
     if (consultarCanalDireto && conversa.connection_id) {
-      const config = (await db.PermissaoWhatsappColaborador.filter({
-        empresa_id: conversa.empresa_id,
-        colaborador_user_id: user.id,
-        connection_id: conversa.connection_id,
-        ativo: true,
-      }, '-updated_date', 1).catch(() => []))[0];
+      let config;
+      try {
+        [config] = await db.PermissaoWhatsappColaborador.filter({
+          empresa_id: conversa.empresa_id,
+          colaborador_user_id: user.id,
+          connection_id: conversa.connection_id,
+          ativo: true,
+        }, '-updated_date', 1);
+      } catch (erro: any) {
+        if (Number(erro?.status ?? erro?.response?.status) === 429) {
+          return { erro: 'Limite temporário de consultas ao CRM', status: 429 } as const;
+        }
+      }
       if (config) {
         const nivel = config.nivel_acesso;
         const identidades = nivel === 'todas' || nivel === 'sem_acesso'
