@@ -654,9 +654,13 @@ export default function ChatHeader({
                 variant={infoLeadAberto ? "secondary" : "outline"}
                 size="icon"
                 className="h-8 w-8 rounded-md border-slate-200"
-                onClick={() => setInfoLeadAberto(!infoLeadAberto)}
+                aria-expanded={infoLeadAberto}
+                aria-label={infoLeadAberto ? 'Fechar informações do lead' : 'Abrir informações do lead'}
+                onClick={() => setInfoLeadAberto(aberto => !aberto)}
               >
-                <AlignJustify className="h-4 w-4 text-slate-500" />
+                {infoLeadAberto
+                  ? <X className="h-4 w-4 text-slate-600" aria-hidden="true" />
+                  : <AlignJustify className="h-4 w-4 text-slate-500" aria-hidden="true" />}
               </Button>
             </TooltipTrigger>
             <TooltipContent>{infoLeadAberto ? 'Fechar' : 'Abrir'} informações do lead</TooltipContent>

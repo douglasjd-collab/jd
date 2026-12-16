@@ -25,20 +25,21 @@ export default function PainelInfoLead({
 }) {
   return (
     <div className="flex w-[320px] max-w-full shrink-0 flex-col border-l overflow-hidden lg:relative absolute right-0 top-0 bottom-0 z-40 bg-white shadow-xl lg:shadow-none">
-      <div className="border-b bg-white px-3 py-2 shrink-0 flex items-center justify-between">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-white px-3 py-2">
         <div>
           <p className="text-xs font-semibold">Informações do Lead</p>
         </div>
         <Button
           type="button"
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8 shrink-0 text-slate-600"
+          variant="outline"
+          size="sm"
+          className="h-8 shrink-0 gap-1 px-2 text-slate-700"
           aria-label="Fechar informações do lead"
           title="Fechar informações do lead"
           onClick={() => setInfoLeadAberto(false)}
         >
           <X className="h-4 w-4" aria-hidden="true" />
+          Fechar
         </Button>
       </div>
 
