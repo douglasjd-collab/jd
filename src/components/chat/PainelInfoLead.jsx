@@ -29,9 +29,17 @@ export default function PainelInfoLead({
         <div>
           <p className="text-xs font-semibold">Informações do Lead</p>
         </div>
-        <button onClick={() => setInfoLeadAberto(false)} aria-label="Fechar informações do lead" className="lg:hidden p-1 rounded-full hover:bg-slate-100">
-          <X className="w-4 h-4 text-slate-500" />
-        </button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0 text-slate-600"
+          aria-label="Fechar informações do lead"
+          title="Fechar informações do lead"
+          onClick={() => setInfoLeadAberto(false)}
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </Button>
       </div>
 
       <ScrollArea className="flex-1">
