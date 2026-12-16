@@ -9,7 +9,7 @@ const mocked = source
   .replace(/^const equipe/m, 'const createClientFromRequest = req => req.base44;\nconst carregarConversaAutorizada = ({ base44 }) => base44.acesso;\nconst equipe');
 const { default: informar } = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(mocked)).toString('base64'));
 
-function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = false, falhaFonte = null } = {}) {
+function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = false, falhaFonte = null, statusFalha = 503 } = {}) {
   const filtros = [];
   const empresa = 'empresa-a';
   const cliente = { id: 'cadastro-a', empresa_id: empresa, nome_completo: 'Cliente de teste',
@@ -18,7 +18,7 @@ function fixture({ perfil = 'colaborador', vinculado, segundo = false, negado = 
   const buscar = (nome, rows = []) => ({
     filter: async (filtro) => {
       filtros.push({ nome, filtro });
-      if (nome === falhaFonte) throw Object.assign(new Error("Consulta indisponível"), { status: 503 });
+      if (nome === falhaFonte) throw Object.assign(new Error("Consulta indisponível"), { status: statusFalha });
       return rows.filter(c => {
         if (typeof filtro.id === 'string' && filtro.id !== c.id) return false;
         if (filtro.id?.$in && !filtro.id.$in.includes(c.id)) return false;
@@ -99,4 +99,26 @@ test('falha de uma fonte preserva a ficha e os produtos das fontes disponíveis'
   assert.equal(body.consulta_parcial, true);
   assert.ok(body.produtos.some(p => p.instituicao === 'Consórcio Canopus'));
   assert.equal(filtros.filter(({ nome }) => nome === 'PropostaSeguro').length, 2);
+});
+
+
+test('resumo da ficha não faz consultas aos produtos nem revela CPF', async () => {
+  const { chamar, filtros } = fixture({ vinculado: 'cadastro-a', falhaFonte: 'Venda', statusFalha: 429 });
+  const { status, body } = await chamar({ acao: 'resumo_cadastro' });
+  assert.equal(status, 200);
+  assert.equal(body.cliente.nome, 'Cliente de teste');
+  assert.equal(body.cliente.cpf, undefined);
+  assert.equal(body.produtos, undefined);
+  assert.ok(!filtros.some(x => x.nome === 'Venda'));
+});
+
+test('limite de consultas mantém produtos encontrados e interrompe a busca nas outras fontes', async () => {
+  const { chamar, filtros } = fixture({ vinculado: 'cadastro-a', falhaFonte: 'PropostaSeguro', statusFalha: 429 });
+  const { status, body } = await chamar({ acao: 'produtos', cliente_id: 'cadastro-a' });
+  assert.equal(status, 200);
+  assert.equal(body.limite_atingido, true);
+  assert.equal(body.consulta_parcial, true);
+  assert.ok(body.produtos.some(p => p.instituicao === 'Consórcio Canopus'));
+  assert.equal(filtros.filter(x => x.nome === 'PropostaSeguro').length, 1);
+  assert.ok(!filtros.some(x => x.nome === 'Proposta' || x.nome === 'Oportunidade'));
 });
