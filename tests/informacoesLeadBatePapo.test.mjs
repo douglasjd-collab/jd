@@ -158,3 +158,30 @@ test('uma consulta parcial não grava o resultado como resumo completo', async (
   assert.equal(body.consulta_parcial, true);
   assert.equal(caso.cache().carregado_em, undefined);
 });
+
+const invalidarSource = await readFile(new URL('../base44/functions/invalidarResumoProdutosLead/entry.ts', import.meta.url), 'utf8');
+const invalidarJs = stripTypeScriptTypes(invalidarSource.replace(/^import .*?\n/, 'const createClientFromRequest = req => req.base44;\n'));
+const { default: invalidarResumo } = await import('data:text/javascript;base64,' + Buffer.from(invalidarJs).toString('base64'));
+
+test('alteração de contrato invalida os resumos do vínculo atual e anterior', async () => {
+  const operacoes = [];
+  const req = role => ({
+    json: async () => ({
+      entidade: 'VendaFinanciamento', registro_id: 'detalhe', venda_base_id: 'venda',
+      cliente_anterior_id: 'anterior', tipo_evento: 'update',
+    }),
+    base44: {
+      auth: { me: async () => ({ role }) },
+      asServiceRole: { entities: {
+        VendaBase: { filter: async () => [{ cliente_id: 'atual' }] },
+        ResumoProdutosLead: { updateMany: async (filtro, mudanca) => operacoes.push({ filtro, mudanca }) },
+      } },
+    },
+  });
+  assert.equal((await invalidarResumo(req('user'))).status, 403);
+  assert.equal(operacoes.length, 0);
+  assert.equal((await invalidarResumo(req('admin'))).status, 200);
+  assert.deepEqual(operacoes[0].filtro.$or[1].cliente_id.$in, ['anterior', 'atual']);
+  assert.deepEqual(operacoes[0].mudanca.$unset, { carregado_em: '' });
+});
+
