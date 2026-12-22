@@ -209,7 +209,9 @@ export default function Layout({ children, currentPageName }) {
         }).catch(() => {});
     };
     atualizarNaoLidas();
-    const intervalo = window.setInterval(atualizarNaoLidas, 60000);
+    // A contagem percorre as conversas ativas do app e consome a cota de
+    // leituras compartilhada; a tela do Bate-Papo já recalcula a cada conversa.
+    const intervalo = window.setInterval(atualizarNaoLidas, 180000);
     const aoVoltar = () => {
       if (document.visibilityState === 'visible') atualizarNaoLidas();
     };

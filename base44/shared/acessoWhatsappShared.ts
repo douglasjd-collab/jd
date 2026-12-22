@@ -48,6 +48,38 @@ function parseLista(bruto: any): string[] {
   }
 }
 
+// O token de serviço tem uma cota única de leituras por minuto, compartilhada
+// por todas as funções do app. Quando ela estoura (429), esperamos o tempo
+// indicado na mensagem e tentamos de novo — assim o envio não falha à toa.
+function esperaDo429(erro: any): number | null {
+  const status = Number(erro?.status ?? erro?.response?.status);
+  const texto = String(erro?.message || erro?.response?.data?.error || '');
+  if (status !== 429 && !/rate limit/i.test(texto)) return null;
+  const achou = /retry after (\d+(?:\.\d+)?)\s*s/i.exec(texto);
+  const segundos = achou ? Number(achou[1]) : 2;
+  return Math.min(Math.max(segundos, 1), 8) * 1000;
+}
+
+export async function lerComEspera<T>(fn: () => Promise<T>, tentativas = 2): Promise<T> {
+  let ultimoErro: any;
+  for (let i = 0; i <= tentativas; i++) {
+    try {
+      return await fn();
+    } catch (erro) {
+      ultimoErro = erro;
+      const espera = i < tentativas ? esperaDo429(erro) : null;
+      if (espera === null) throw erro;
+      await new Promise((resolve) => setTimeout(resolve, espera));
+    }
+  }
+  throw ultimoErro;
+}
+
+// Cache curto das permissões por usuário/empresa: evita repetir as mesmas
+// leituras a cada chamada próxima (envio, contadores, histórico).
+const cacheAcesso = new Map<string, { em: number; valor: AcessoWhatsapp }>();
+const VALIDADE_CACHE_ACESSO_MS = 20000;
+
 // Identidades do usuário dentro do CRM: id de autenticação + ids de colaborador
 // vinculados (as conversas guardam o responsável pelo id do Colaborador).
 export async function resolverIdentidades(db: any, user: any, empresaId: string): Promise<string[]> {
@@ -56,7 +88,7 @@ export async function resolverIdentidades(db: any, user: any, empresaId: string)
   if (user?.user_id) ids.add(String(user.user_id));
   if (user?.colaborador_id) ids.add(String(user.colaborador_id));
   try {
-    const colabs = await db.Colaborador.filter({ user_id: user.id }, '-created_date', 20);
+    const colabs = await lerComEspera(() => db.Colaborador.filter({ user_id: user.id }, '-created_date', 20));
     for (const c of colabs) {
       if (!c?.id) continue;
       if (c.empresa_id && empresaId && c.empresa_id !== empresaId) continue;
@@ -70,17 +102,21 @@ export async function resolverIdentidades(db: any, user: any, empresaId: string)
 // registros de PermissaoWhatsappColaborador; o mapa gravado no usuário serve de
 // espelho para a RLS e como fallback quando a entidade não responde.
 export async function carregarAcessoWhatsapp({ db, user, empresaId }: { db: any; user: any; empresaId: string }): Promise<AcessoWhatsapp> {
+  const chaveCache = `${empresaId}|${user?.id || ''}`;
+  const guardado = cacheAcesso.get(chaveCache);
+  if (guardado && Date.now() - guardado.em < VALIDADE_CACHE_ACESSO_MS) return guardado.valor;
+
   const mapaUsuario = parseMapaPermissoes(user?.whatsapp_permissoes_json || user?.data?.whatsapp_permissoes_json);
   const identidades = await resolverIdentidades(db, user, empresaId);
 
   let configs: any[] = [];
   let erroLeitura = false;
   try {
-    configs = await db.PermissaoWhatsappColaborador.filter(
+    configs = await lerComEspera(() => db.PermissaoWhatsappColaborador.filter(
       { empresa_id: empresaId, colaborador_user_id: user.id, ativo: true },
       '-updated_date',
       500
-    );
+    ));
   } catch (_) {
     configs = [];
     erroLeitura = true;
@@ -102,7 +138,12 @@ export async function carregarAcessoWhatsapp({ db, user, empresaId }: { db: any;
     .filter(([, nivel]) => nivel !== 'sem_acesso')
     .map(([id]) => id);
 
-  return { irrestrito, mapa, conexoesPermitidas, identidades, erroLeitura };
+  const resultado = { irrestrito, mapa, conexoesPermitidas, identidades, erroLeitura };
+  if (!erroLeitura) {
+    cacheAcesso.set(chaveCache, { em: Date.now(), valor: resultado });
+    if (cacheAcesso.size > 200) cacheAcesso.delete(cacheAcesso.keys().next().value);
+  }
+  return resultado;
 }
 
 export function nivelNaConexao(acesso: AcessoWhatsapp, connectionId?: string | null): NivelWhatsapp {
@@ -146,7 +187,7 @@ export async function carregarConversaAutorizada({ base44, user, conversaId, con
   const db = base44.asServiceRole.entities;
   let conversa;
   try {
-    conversa = await db.ConversaWhatsapp.get(conversaId);
+    conversa = await lerComEspera(() => db.ConversaWhatsapp.get(conversaId));
   } catch (erro: any) {
     if (consultarCanalDireto && Number(erro?.status ?? erro?.response?.status) === 429) {
       return { erro: 'Limite temporário de consultas ao CRM', status: 429 } as const;
@@ -162,9 +203,9 @@ export async function carregarConversaAutorizada({ base44, user, conversaId, con
     const empresaUsuario = user?.empresa_id || user?.data?.empresa_id || null;
     const pertence = empresaUsuario
       ? conversa.empresa_id === empresaUsuario
-      : (await db.Colaborador.filter({
+      : (await lerComEspera(() => db.Colaborador.filter({
           empresa_id: conversa.empresa_id, user_id: user.id, status: 'ativo',
-        }, 'id', 1)).length > 0;
+        }, 'id', 1))).length > 0;
     if (!pertence) {
       return { erro: 'Sem permissão para esta conversa', status: 403, motivo: 'empresa' } as const;
     }
@@ -172,12 +213,12 @@ export async function carregarConversaAutorizada({ base44, user, conversaId, con
     if (consultarCanalDireto && conversa.connection_id) {
       let config;
       try {
-        [config] = await db.PermissaoWhatsappColaborador.filter({
+        [config] = await lerComEspera(() => db.PermissaoWhatsappColaborador.filter({
           empresa_id: conversa.empresa_id,
           colaborador_user_id: user.id,
           connection_id: conversa.connection_id,
           ativo: true,
-        }, '-updated_date', 1);
+        }, '-updated_date', 1));
       } catch (erro: any) {
         if (Number(erro?.status ?? erro?.response?.status) === 429) {
           return { erro: 'Limite temporário de consultas ao CRM', status: 429 } as const;
