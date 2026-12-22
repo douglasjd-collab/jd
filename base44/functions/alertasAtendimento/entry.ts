@@ -23,7 +23,7 @@ import {
 const PERFIS_ADMIN = ['admin', 'master', 'super_admin'];
 // Backfill gradual: cada chamada recalcula poucas conversas e a próxima
 // continua de onde parou, respeitando o limite de leitura do app.
-const MAX_RECALCULOS_POR_CHAMADA = 30;
+const MAX_RECALCULOS_POR_CHAMADA = 6;
 const MAX_CONVERSAS = 800;
 // Mesma janela da rotina de inatividade (>5 dias encerra): evita alertar
 // conversas antigas que já saíram do fluxo de atendimento.
@@ -72,6 +72,136 @@ async function salvarCursorBacklog(db: any, empresaId: string, valor: string | n
     descricao: 'Cursor da varredura incremental do backlog de atendimento',
     tipo: 'texto',
   });
+}
+
+// ── Varredura compartilhada da empresa ────────────────────────────────────
+// O Bate-Papo aberto em várias abas/usuários consulta os alertas ao mesmo
+// tempo — a cada mensagem nova e a cada minuto. A varredura é a mesma para a
+// empresa inteira e consome o limite de leitura do token de serviço (o mesmo
+// usado pelo envio de mensagens). Por isso ela é compartilhada por um curto
+// intervalo: uma consulta paga as leituras e as demais reaproveitam.
+const VALIDADE_DADOS_EMPRESA_MS = 15000;
+const ESPERA_RECALCULO_MS = 5000;
+
+type DadosEmpresaAlertas = {
+  em: number;
+  registros: any[];
+  mapa: Map<string, any>;
+  porId: Map<string, any>;
+  antigas: any[];
+  configHorario: any;
+  recalc: Map<string, Promise<any>>;
+  recalcTentadoEm: Map<string, number>;
+  contatosPorTelefone: Map<string, any>;
+  contatosConsultados: Set<string>;
+};
+
+const cacheAlertasEmpresa = new Map<string, DadosEmpresaAlertas>();
+const carregandoAlertasEmpresa = new Map<string, Promise<DadosEmpresaAlertas>>();
+
+async function carregarDadosAlertas(db: any, empresaId: string): Promise<DadosEmpresaAlertas> {
+  const guardado = cacheAlertasEmpresa.get(empresaId);
+  if (guardado && Date.now() - guardado.em < VALIDADE_DADOS_EMPRESA_MS) return guardado;
+  const emAndamento = carregandoAlertasEmpresa.get(empresaId);
+  if (emAndamento) return emAndamento;
+
+  const promessa = (async () => {
+    const registros = comoLista(await db.AtendimentoAlerta.filter({ empresa_id: empresaId }, '-updated_date', 2000));
+    const mapa = new Map<string, any>(registros.map((r: any) => [r.conversa_id, r]));
+    const conversas = comoLista(
+      await db.ConversaWhatsapp.filter({ empresa_id: empresaId, status: 'ativa' }, '-data_ultima_mensagem', MAX_CONVERSAS)
+    );
+    const porId = new Map<string, any>(conversas.map((c: any) => [c.id, c]));
+
+    // Pendência já gravada nunca é ignorada por idade: se o relógio está
+    // correndo, a conversa é carregada mesmo fora da janela recente.
+    const pendentesForaDaPagina = registros
+      .filter((r: any) => (r.aguardando_desde || r.atendimento_iniciado_em) && !porId.has(r.conversa_id))
+      .slice(0, MAX_BACKLOG_PENDENTES);
+    for (let i = 0; i < pendentesForaDaPagina.length; i += 100) {
+      const ids = pendentesForaDaPagina.slice(i, i + 100).map((r: any) => r.conversa_id);
+      const lote = comoLista(await db.ConversaWhatsapp.filter({ id: { $in: ids } }, '-data_ultima_mensagem', 100));
+      lote.forEach((c: any) => porId.set(c.id, c));
+    }
+
+    // Limpeza de segurança: registro pendente de conversa que saiu do fluxo
+    // (encerrada/bloqueada/grupo) é descartado — independe de quem está vendo.
+    const idsElegiveis = new Set(
+      [...porId.values()].filter((c: any) => conversaPertinente(c)).map((c: any) => c.id)
+    );
+    for (const registro of registros) {
+      if (!(registro.aguardando_desde || registro.atendimento_iniciado_em)) continue;
+      const conversa = porId.get(registro.conversa_id);
+      if (conversa && !idsElegiveis.has(conversa.id)) {
+        await db.AtendimentoAlerta.delete(registro.id).catch(() => {});
+        mapa.delete(registro.conversa_id);
+      }
+    }
+
+    // Backlog fora da janela e ainda sem registro: uma página por carga, com
+    // cursor persistido por empresa. Ao chegar no fim, recomeça da janela —
+    // cobertura completa ao longo do tempo, sem varredura integral por tick.
+    const registroCursor =
+      comoLista(
+        await db.ConfiguracaoSistema.filter({ chave: chaveCursorBacklog(empresaId) }, '-updated_date', 1)
+      )[0] || null;
+    const cursorAtual = registroCursor?.valor || new Date(Date.now() - JANELA_ALERTA_MS).toISOString();
+    const antigas = comoLista(
+      await db.ConversaWhatsapp.filter(
+        { empresa_id: empresaId, status: 'ativa', data_ultima_mensagem: { $lt: cursorAtual } },
+        '-data_ultima_mensagem',
+        BACKLOG_PAGINA
+      )
+    );
+    antigas.forEach((c: any) => porId.set(c.id, c));
+    const cursorProximo = antigas.length < BACKLOG_PAGINA
+      ? null
+      : (antigas[antigas.length - 1]?.data_ultima_mensagem || null);
+    if (cursorProximo !== (registroCursor?.valor || null)) {
+      await salvarCursorBacklog(db, empresaId, cursorProximo).catch(() => {});
+    }
+
+    // Limpeza limitada: registros de conversas que saíram do "em atendimento"
+    // (finalizadas/arquivadas) são descartados para o próximo ciclo começar limpo.
+    const idsAtivos = new Set(porId.keys());
+    const orfaos = registros.filter((r: any) => !idsAtivos.has(r.conversa_id)).slice(0, 200);
+    if (orfaos.length) {
+      const orfasConversas = comoLista(
+        await db.ConversaWhatsapp.filter({ id: { $in: orfaos.map((r: any) => r.conversa_id) } }, '-updated_date', 200)
+      );
+      const statusPorId = new Map(orfasConversas.map((c: any) => [c.id, c.status]));
+      for (const registro of orfaos) {
+        const status = statusPorId.get(registro.conversa_id);
+        if (status && status !== 'ativa') {
+          await db.AtendimentoAlerta.delete(registro.id).catch(() => {});
+          mapa.delete(registro.conversa_id);
+        }
+      }
+    }
+
+    const configHorario = await lerConfigHorario(db, empresaId);
+    const dados: DadosEmpresaAlertas = {
+      em: Date.now(),
+      registros,
+      mapa,
+      porId,
+      antigas,
+      configHorario,
+      recalc: new Map(),
+      recalcTentadoEm: new Map(),
+      contatosPorTelefone: new Map(),
+      contatosConsultados: new Set(),
+    };
+    cacheAlertasEmpresa.set(empresaId, dados);
+    return dados;
+  })();
+
+  carregandoAlertasEmpresa.set(empresaId, promessa);
+  try {
+    return await promessa;
+  } finally {
+    carregandoAlertasEmpresa.delete(empresaId);
+  }
 }
 
 // Finalização reaproveita exatamente a regra já usada no cabeçalho do Bate-papo:
@@ -378,24 +508,10 @@ export default async function (req: Request): Promise<Response> {
       return Response.json({ error: 'Não foi possível validar suas permissões' }, { status: 503 });
     }
 
-    const registros = comoLista(await db.AtendimentoAlerta.filter({ empresa_id: empresaId }, '-updated_date', 2000));
-    const mapa = new Map<string, any>(registros.map((r) => [r.conversa_id, r]));
-
-    const conversas = comoLista(
-      await db.ConversaWhatsapp.filter({ empresa_id: empresaId, status: 'ativa' }, '-data_ultima_mensagem', MAX_CONVERSAS)
-    );
-    const porId = new Map<string, any>(conversas.map((c) => [c.id, c]));
-
-    // Pendência já gravada nunca é ignorada por idade: se o relógio está
-    // correndo, a conversa é carregada mesmo fora da janela recente.
-    const pendentesForaDaPagina = registros
-      .filter((r) => (r.aguardando_desde || r.atendimento_iniciado_em) && !porId.has(r.conversa_id))
-      .slice(0, MAX_BACKLOG_PENDENTES);
-    for (let i = 0; i < pendentesForaDaPagina.length; i += 100) {
-      const ids = pendentesForaDaPagina.slice(i, i + 100).map((r) => r.conversa_id);
-      const lote = comoLista(await db.ConversaWhatsapp.filter({ id: { $in: ids } }, '-data_ultima_mensagem', 100));
-      lote.forEach((c) => porId.set(c.id, c));
-    }
+    // A varredura é compartilhada por empresa (cache curto): várias abas e
+    // usuários consultando ao mesmo tempo não repetem as mesmas leituras.
+    const dados = await carregarDadosAlertas(db, empresaId);
+    const { mapa, porId } = dados;
 
     // Janela recente: recálculo barato dos últimos 7 dias (a rotina de
     // inatividade encerra conversas paradas há mais tempo). O que está fora da
@@ -415,24 +531,16 @@ export default async function (req: Request): Promise<Response> {
       return pendenteGravada || ehRecente(c);
     });
 
-    // Limpeza de segurança: registro pendente de conversa que saiu do fluxo
-    // (encerrada/bloqueada/grupo) é descartado — independe de quem está vendo.
-    const idsElegiveis = new Set(elegiveis.map((c) => c.id));
-    for (const registro of registros) {
-      if (!(registro.aguardando_desde || registro.atendimento_iniciado_em)) continue;
-      const conversa = porId.get(registro.conversa_id);
-      if (conversa && !idsElegiveis.has(conversa.id)) {
-        await db.AtendimentoAlerta.delete(registro.id).catch(() => {});
-        mapa.delete(registro.conversa_id);
-      }
-    }
-
     // Só recalcula quem ainda não tem registro ou recebeu mensagem nova.
     // Quem já tem pendência gravada vem primeiro: o alerta vivo não espera fila.
     const solicitadas = new Set(Array.isArray(body.revalidar) ? body.revalidar.slice(0, MAX_RECALCULOS_POR_CHAMADA) : []);
+    const agoraRecalculo = Date.now();
     const precisaRecalcular = (c: any) => {
       const registro = mapa.get(c.id);
-      return solicitadas.has(c.id) || !registro || registro.marcador !== marcadorConversa(c);
+      const desatualizada = solicitadas.has(c.id) || !registro || registro.marcador !== marcadorConversa(c);
+      if (!desatualizada) return false;
+      // Recalculada há poucos segundos (por outra aba/usuário): não repete.
+      return agoraRecalculo - (dados.recalcTentadoEm.get(c.id) || 0) >= ESPERA_RECALCULO_MS;
     };
     const desatualizadas = autorizadas
       .filter(precisaRecalcular)
@@ -443,44 +551,34 @@ export default async function (req: Request): Promise<Response> {
       )
       .slice(0, MAX_RECALCULOS_POR_CHAMADA);
 
-    // Backlog fora da janela e ainda sem registro: uma página por chamada, com
-    // cursor persistido por empresa. Ao chegar no fim, recomeça da janela —
-    // cobertura completa ao longo do tempo, sem varredura integral por tick.
-    let cursorProximo: string | null | undefined;
+    // Backlog fora da janela recente: completa as vagas com a página já
+    // carregada na varredura compartilhada.
     if (desatualizadas.length < MAX_RECALCULOS_POR_CHAMADA) {
-      const registroCursor =
-        comoLista(
-          await db.ConfiguracaoSistema.filter({ chave: chaveCursorBacklog(empresaId) }, '-updated_date', 1)
-        )[0] || null;
-      const cursorAtual = registroCursor?.valor || new Date(limiteJanela).toISOString();
-      const antigas = comoLista(
-        await db.ConversaWhatsapp.filter(
-          { empresa_id: empresaId, status: 'ativa', data_ultima_mensagem: { $lt: cursorAtual } },
-          '-data_ultima_mensagem',
-          BACKLOG_PAGINA
-        )
-      );
-      antigas.forEach((c) => porId.set(c.id, c));
       const vagas = Math.min(MAX_BACKLOG_RECALC, MAX_RECALCULOS_POR_CHAMADA - desatualizadas.length);
-      const candidatas = antigas
-        .filter((c) => conversaPertinente(c) && podeAcessarConversa(acesso, c))
+      const candidatas = dados.antigas
+        .filter((c: any) => conversaPertinente(c) && podeAcessarConversa(acesso, c))
         .filter(precisaRecalcular)
         .slice(0, vagas);
       desatualizadas.push(...candidatas);
-      if (antigas.length < BACKLOG_PAGINA) {
-        cursorProximo = null;
-      } else {
-        cursorProximo = antigas[antigas.length - 1]?.data_ultima_mensagem || null;
-      }
     }
 
     let limiteAtingido = false;
     for (let i = 0; i < desatualizadas.length && !limiteAtingido; i += 3) {
       const lote = desatualizadas.slice(i, i + 3);
       const resultados = await Promise.allSettled(
-        lote.map((conversa) =>
-          sincronizarAlertaAtendimento({ db, conversa, registro: mapa.get(conversa.id) || null })
-        )
+        lote.map((conversa) => {
+          dados.recalcTentadoEm.set(conversa.id, Date.now());
+          const emAndamento = dados.recalc.get(conversa.id);
+          if (emAndamento) return emAndamento;
+          const promessa = sincronizarAlertaAtendimento({ db, conversa, registro: mapa.get(conversa.id) || null })
+            .then((resultado: any) => {
+              if (resultado?.conversa_id) mapa.set(resultado.conversa_id, resultado);
+              return resultado;
+            })
+            .finally(() => dados.recalc.delete(conversa.id));
+          dados.recalc.set(conversa.id, promessa);
+          return promessa;
+        })
       );
       resultados.forEach((resultado) => {
         if (resultado.status === 'fulfilled' && resultado.value?.conversa_id) {
@@ -495,28 +593,6 @@ export default async function (req: Request): Promise<Response> {
       await new Promise((resolve) => setTimeout(resolve, 180));
     }
 
-    if (cursorProximo !== undefined) {
-      await salvarCursorBacklog(db, empresaId, cursorProximo).catch(() => {});
-    }
-
-    // Limpeza limitada: registros de conversas que saíram do "em atendimento"
-    // (finalizadas/arquivadas) são descartados para o próximo ciclo começar limpo.
-    const idsAtivos = new Set(porId.keys());
-    const orfaos = registros.filter((r) => !idsAtivos.has(r.conversa_id)).slice(0, 200);
-    if (orfaos.length) {
-      const orfasConversas = comoLista(
-        await db.ConversaWhatsapp.filter({ id: { $in: orfaos.map((r) => r.conversa_id) } }, '-updated_date', 200)
-      );
-      const statusPorId = new Map(orfasConversas.map((c) => [c.id, c.status]));
-      for (const registro of orfaos) {
-        const status = statusPorId.get(registro.conversa_id);
-        if (status && status !== 'ativa') {
-          await db.AtendimentoAlerta.delete(registro.id).catch(() => {});
-          mapa.delete(registro.conversa_id);
-        }
-      }
-    }
-
     // Mesma seleção de contato usada por buscarConversasComContatos:
     // telefone com/sem nono dígito, contato fixo preferido e mais recente.
     const variantesNome = (telefone: string) => {
@@ -528,20 +604,23 @@ export default async function (req: Request): Promise<Response> {
       return lista;
     };
     const telefonesNome = [...new Set(autorizadas.flatMap(c => variantesNome(c.cliente_telefone)))];
-    const contatosNome = telefonesNome.length
-      ? comoLista(await db.ContatoWhatsapp.filter(
-          { empresa_id: empresaId, telefone: { $in: telefonesNome } },
-          '-created_date',
-          Math.min(Math.max(telefonesNome.length * 2, 100), 4000)
-        ))
-      : [];
-    const contatoPorTelefone = new Map<string, any>();
-    for (const contato of contatosNome) {
-      for (const tel of variantesNome(contato.telefone)) {
-        const atual = contatoPorTelefone.get(tel);
-        if (!atual || (contato.nome_fixo && !atual.nome_fixo)) contatoPorTelefone.set(tel, contato);
+    // Contatos já consultados nesta carga da empresa não são lidos de novo.
+    const faltamContatos = telefonesNome.filter((t) => !dados.contatosConsultados.has(t));
+    if (faltamContatos.length) {
+      const contatosNome = comoLista(await db.ContatoWhatsapp.filter(
+        { empresa_id: empresaId, telefone: { $in: faltamContatos } },
+        '-created_date',
+        Math.min(Math.max(faltamContatos.length * 2, 100), 4000)
+      ));
+      for (const contato of contatosNome) {
+        for (const tel of variantesNome(contato.telefone)) {
+          const atual = dados.contatosPorTelefone.get(tel);
+          if (!atual || (contato.nome_fixo && !atual.nome_fixo)) dados.contatosPorTelefone.set(tel, contato);
+        }
       }
+      faltamContatos.forEach((t) => dados.contatosConsultados.add(t));
     }
+    const contatoPorTelefone = dados.contatosPorTelefone;
     const nomeAtual = (conversa: any) => {
       const contato = variantesNome(conversa.cliente_telefone)
         .map(tel => contatoPorTelefone.get(tel)).find(Boolean);
@@ -603,7 +682,7 @@ export default async function (req: Request): Promise<Response> {
     revisao.sort(porTempo);
     adiados.sort(porTempo);
 
-    const configHorario = await lerConfigHorario(db, empresaId);
+    const configHorario = dados.configHorario;
     const horario = avaliarHorario(configHorario);
 
     return Response.json({

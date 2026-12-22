@@ -174,13 +174,17 @@ Deno.serve(async (req) => {
       }
     };
 
-    // A empresa (credenciais Meta/Evolution) e a conexão D-API da conversa são
-    // consultas independentes: a leitura da empresa roda em paralelo com a busca
-    // da conexão logo abaixo, para o envio começar ~1 ida ao banco mais cedo.
-    const empresaPromise = empresaId
-      ? base44.asServiceRole.entities.Empresa.get(empresaId)
-          .catch((e) => { console.warn('⚠️ Erro ao buscar empresa:', e.message); return null; })
-      : null;
+    // A empresa (credenciais Meta/Evolution) só é buscada quando o canal
+    // resolvido precisa dela: o envio D-API não usa essas credenciais e
+    // economiza uma leitura no caminho crítico.
+    let empresaPromise = null;
+    const obterEmpresa = () => {
+      if (!empresaPromise && empresaId) {
+        empresaPromise = base44.asServiceRole.entities.Empresa.get(empresaId)
+          .catch((e) => { console.warn('⚠️ Erro ao buscar empresa:', e.message); return null; });
+      }
+      return empresaPromise;
+    };
     if (!empresaId) console.warn('⚠️ empresaId não disponível');
 
     const instanciaConversa = conversaDoBanco?.instancia || '';
@@ -230,26 +234,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Resolve a empresa buscada em paralelo com a conexão acima, antes de qualquer
-    // uso das credenciais (Evolution, Instagram ou Meta).
-    if (empresaPromise) {
-      empresa = await empresaPromise;
-      if (empresa) {
-        instanceName = empresa.evolution_instance_name;
-        evolutionApiKey = empresa.evolution_api_key;
-        evolutionApiUrl = empresa.evolution_url;
-        console.log('📦 Credenciais da empresa carregadas:', { instanceName, url: evolutionApiUrl });
-      } else {
-        console.warn('⚠️ Empresa não encontrada para id:', empresaId);
-      }
-    }
-
-    // Fallback para variáveis de ambiente APENAS se empresa não tiver config própria
-    if (!evolutionApiKey) evolutionApiKey = Deno.env.get('EVOLUTION_API_KEY');
-    if (!evolutionApiUrl) evolutionApiUrl = Deno.env.get('EVOLUTION_API_URL');
-    if (!instanceName) instanceName = Deno.env.get('EVOLUTION_INSTANCE_NAME');
-    console.log('🔧 URL Evolution final:', evolutionApiUrl);
-    console.log('🔧 Instance final:', instanceName);
+    // A empresa (credenciais Meta/Evolution/Instagram) só é aguardada depois de
+    // o canal ser resolvido: o envio D-API não usa essas credenciais e economiza
+    // uma leitura no caminho crítico.
 
     // Canal da conversa é D-API? A conexão da própria conversa é a fonte de
     // verdade — ela nunca é trocada por outra instância.
@@ -347,6 +334,27 @@ Deno.serve(async (req) => {
 
     console.log(`🧭 [ENVIO] canal_origem=${canalOrigem} | provider=${providerSalvo} | canalAtendimento resolvido=${canalAtendimento}`);
     console.log(`📥 [ENVIO] tipo_conexao=${tipoConexaoConversa} | instancia=${instanciaConversa}`);
+
+    // Credenciais da empresa (Meta/Evolution/Instagram): desnecessárias na D-API.
+    if (canalAtendimento !== 'dapi') {
+      if (empresaId) {
+        empresa = await obterEmpresa();
+        if (empresa) {
+          instanceName = empresa.evolution_instance_name;
+          evolutionApiKey = empresa.evolution_api_key;
+          evolutionApiUrl = empresa.evolution_url;
+          console.log('📦 Credenciais da empresa carregadas:', { instanceName, url: evolutionApiUrl });
+        } else {
+          console.warn('⚠️ Empresa não encontrada para id:', empresaId);
+        }
+      }
+      // Fallback para variáveis de ambiente APENAS se empresa não tiver config própria
+      if (!evolutionApiKey) evolutionApiKey = Deno.env.get('EVOLUTION_API_KEY');
+      if (!evolutionApiUrl) evolutionApiUrl = Deno.env.get('EVOLUTION_API_URL');
+      if (!instanceName) instanceName = Deno.env.get('EVOLUTION_INSTANCE_NAME');
+      console.log('🔧 URL Evolution final:', evolutionApiUrl);
+      console.log('🔧 Instance final:', instanceName);
+    }
 
     // ── INSTAGRAM DIRECT ──────────────────────────────────────────────────
     // Detectar Instagram independente do forcar_api enviado pelo frontend
