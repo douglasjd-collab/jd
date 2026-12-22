@@ -3,6 +3,8 @@ import { camposReaberturaIA } from '../../shared/atendimentoIA.ts';
 import { processarQualificadorTesteIA } from '../../shared/qualificadorTesteIA.ts';
 import { idReciboDapi, expandirRecibosDapi, aplicarReciboDapi } from '../../shared/recibosDapiShared.ts';
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.31';
+import { waitUntil } from 'base44:runtime';
+import { baixarMidiaDapiParaStorage } from '../../shared/midiaDapiShared.ts';
 import { processReactionDapi } from '../../shared/reactionDapiShared.ts';
 import { atualizarAtendimentoDoCelular, buscarResponsavelDoCelular, camposAutorDoCelular } from '../../shared/atendimentoCelularShared.ts';
 import { marcarRecebidasAteResposta } from '../../shared/leituraRespostaShared.ts';
@@ -1011,6 +1013,18 @@ async function processMessageReceived(base44, body, connection, empresaId) {
     throw _e;
   }
 
+  // Áudio recebido é copiado para o storage do CRM assim que chega: a URL da
+  // D-API pode demorar a ficar disponível e expirar depois. Com a cópia
+  // permanente o player carrega sozinho no Bate-Papo.
+  if (_mensagemSalva?.id && crmMessageType === 'audio' && mediaUrl && !/base44|supabase|amazonaws/.test(mediaUrl)) {
+    waitUntil(baixarMidiaDapiParaStorage({
+      base44,
+      mensagemId: _mensagemSalva.id,
+      url: mediaUrl,
+      mimeTypePadrao: data?.media_data?.mime_type || data?.media_data?.mimetype || data?.mime_type || 'audio/ogg',
+    }).catch((e) => console.warn('⚠️ Auto-download D-API (recebida) falhou:', e?.message)));
+  }
+
   // ───────── ETAPA 6 — Mensagem salva ─────────
   await registrarDiagnostico(base44, _traceId, 6, {
     etapa_nome: 'MENSAGEM_SALVA',
@@ -1216,7 +1230,7 @@ async function processMessageSentFromPhone(base44, data, connection, empresaId, 
 
   const db = base44.asServiceRole.entities;
   const colaboradorCelular = await buscarResponsavelDoCelular(db, connection);
-  await db.MensagemWhatsapp.create({
+  const novaMsgCelular = await db.MensagemWhatsapp.create({
     ...camposAutorDoCelular(colaboradorCelular),
     empresa_id: empresaId,
     conversa_id: conversa.id,
@@ -1230,6 +1244,15 @@ async function processMessageSentFromPhone(base44, data, connection, empresaId, 
     status: 'enviada',
     data_envio: new Date(timestamp).toISOString()
   });
+
+  if (novaMsgCelular?.id && crmMessageType === 'audio' && mediaUrl && !/base44|supabase|amazonaws/.test(mediaUrl)) {
+    waitUntil(baixarMidiaDapiParaStorage({
+      base44,
+      mensagemId: novaMsgCelular.id,
+      url: mediaUrl,
+      mimeTypePadrao: data?.media_data?.mime_type || data?.media_data?.mimetype || data?.mime_type || 'audio/ogg',
+    }).catch((e) => console.warn('⚠️ Auto-download D-API (celular) falhou:', e?.message)));
+  }
 
   await atualizarAtendimentoDoCelular(db, conversa, connection, colaboradorCelular, String(content), new Date(timestamp).toISOString());
 

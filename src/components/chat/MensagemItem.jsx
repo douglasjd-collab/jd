@@ -122,6 +122,7 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
     return isUrlValida(mensagem.arquivo_url, mensagem.download_status) && !isPacoteFigurinha(mensagem.arquivo_url) ? sanitizeUrl(mensagem.arquivo_url) : null;
   });
   const [loadingMedia, setLoadingMedia] = useState(false);
+  const [tentativasMidia, setTentativasMidia] = useState(0);
   // Texto gerado pelo webhook para mídia (ex: "📎 audio_123.mp3") não é transcrição.
   const textoEhNomeArquivoMidia = (texto) => !texto || /^📎\s+\S+$/.test(String(texto).trim());
   const [transcricao, setTranscricao] = useState(
@@ -390,9 +391,14 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
       }
     }).catch(err => {
       console.warn('baixarMidia falhou:', err?.message);
+      // A URL da D-API pode não estar pronta logo após o recebimento: tenta de
+      // novo automaticamente (a falha fica em cache por 15s).
+      if (ativa && tipoConteudo === 'audio' && tentativasMidia < 3) {
+        setTimeout(() => { if (ativa) setTentativasMidia(t => t + 1); }, 16000);
+      }
     }).finally(() => setLoadingMedia(false));
     return () => { ativa = false; };
-  }, [mensagem.id, mensagem.arquivo_url, mensagem.media_id, mensagem.download_status, tipoConteudo]);
+  }, [mensagem.id, mensagem.arquivo_url, mensagem.media_id, mensagem.download_status, tipoConteudo, tentativasMidia]);
 
   // Quando o banco atualizar arquivo_url (ex: download feito em background), refletir no estado
   // Mas não re-setar URL que já falhou (causaria loop)
