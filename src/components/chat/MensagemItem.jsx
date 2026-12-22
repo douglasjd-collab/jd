@@ -45,11 +45,11 @@ function comVagaMidia(tarefa) {
   });
 }
 const falhasMidia = new Map();
-function solicitarMidia(key, payload) {
+function solicitarMidia(key, payload, forcar = false) {
   const pendente = audioBuscasPendentes.get(key);
   if (pendente) return pendente;
   const falha = falhasMidia.get(key);
-  if (falha && Date.now() - falha.em < 15000) return Promise.reject(falha.erro);
+  if (!forcar && falha && Date.now() - falha.em < 15000) return Promise.reject(falha.erro);
   const requisicao = comVagaMidia(async () => {
     try {
       const resposta = await base44.functions.invoke('baixarMidiaWhatsApp', payload);
@@ -448,11 +448,12 @@ export default function MensagemItem({ onAdicionarNota = null, mensagem, convers
     if (!url && !mensagem.media_id) return;
 
     setLoadingMedia(true);
+    // Clique manual ignora a falha recente em cache: o backend tenta de novo na hora.
     solicitarMidia(audioKey, {
       mensagem_id: mensagem.id,
       arquivo_url: mensagem.arquivo_url || null,
       conversa_id: conversaId || mensagem.conversa_id
-    })
+    }, true)
       .then(res => {
         const data = res?.data;
         const url = data?.arquivo_url;
