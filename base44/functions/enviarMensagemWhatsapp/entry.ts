@@ -833,9 +833,27 @@ Deno.serve(async (req) => {
             }
           }
 
+          // Sessão offline/bloqueada na D-API: a mensagem não sai até reconectar o
+          // número. Atualiza o status do canal e devolve um motivo claro ao atendente.
+          const detalheCompleto = `${erroDetalhes} ${JSON.stringify(serviceResult?.data || {})}`;
+          const sessaoOffline = /sess[ãa]o offline|session not connected|sess[ãa]o desconectada|disconnected|desconectada do whatsapp/i.test(detalheCompleto);
+          if (sessaoOffline) {
+            try {
+              await base44.asServiceRole.entities.WhatsappConnection.update(conexaoDapi.id, {
+                status: 'desconectado',
+                last_error_at: new Date().toISOString(),
+                last_error_message: 'Sessão offline na D-API (reconecte este número)',
+              });
+            } catch (connErr) {
+              console.error('⚠️ Erro ao marcar conexão como desconectada:', connErr.message);
+            }
+          }
+
           // Retornar erro claro para o frontend
           let errorMsg = 'Erro ao enviar mensagem via D-API';
-          if (httpStatus === 400) {
+          if (sessaoOffline) {
+            errorMsg = `O canal "${conexaoDapi.nome || conexaoDapi.session_id}" está desconectado do WhatsApp. Reconecte o número em Configurações > WhatsApp e tente novamente.`;
+          } else if (httpStatus === 400) {
             errorMsg = `Erro 400: Verifique sessionId, número e texto. ${erroDetalhes}`;
           } else if (httpStatus === 401) {
             errorMsg = `Erro 401: API Key inválida ou expirada. ${erroDetalhes}`;
