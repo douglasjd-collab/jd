@@ -29,17 +29,25 @@ export default function ChatMessageFooter({
   const queryClient = useQueryClient();
   const [canalReabrir, setCanalReabrir] = useState('dapi');
   const [permissoesCanal, setPermissoesCanal] = useState(null);
+  const [tentativaCanais, setTentativaCanais] = useState(0);
   React.useEffect(() => {
     if (!empresaId || !user) return;
     let ativo = true;
+    let timer = null;
     base44.functions.invoke('permissoesWhatsapp', { modo: 'minhas', empresa_id: empresaId })
       .then(({data}) => {
         if (!ativo) return;
-        if (data?.error) { setPermissoesCanal([]); return; }
+        if (data?.error) throw new Error(data.error);
         setPermissoesCanal(data?.conexoes || []);
-      }).catch(() => { if (ativo) setPermissoesCanal([]); });
-    return () => { ativo = false; };
-  }, [empresaId, user?.id, user?.colaborador_id]);
+      }).catch(() => {
+        if (!ativo) return;
+        // Falha passageira (ex.: limite de consultas): tenta de novo antes de
+        // concluir que não há canal autorizado.
+        if (tentativaCanais < 2) timer = setTimeout(() => setTentativaCanais(t => t + 1), 3000);
+        else setPermissoesCanal([]);
+      });
+    return () => { ativo = false; clearTimeout(timer); };
+  }, [empresaId, user?.id, user?.colaborador_id, tentativaCanais]);
 
   // Sincronizar canal ao trocar de conversa
   React.useEffect(() => {
@@ -55,7 +63,14 @@ export default function ChatMessageFooter({
   const verificandoCanais = permissoesCanal === null;
 
   if (conversaSelecionada?.status === 'encerrada') {
-    const canalLabel = canalSelecionado?.label || (verificandoCanais ? 'Verificando canais autorizados' : 'Nenhum canal autorizado');
+    // A conversa já vinculada mantém o próprio canal ao reabrir — não precisa
+    // escolher conexão, então a reabertura funciona mesmo sem lista de canais.
+    const canalDaConversa = !!conversaSelecionada?.connection_id;
+    const podeReabrir = !!canalSelecionado || canalDaConversa;
+    const canalLabel = canalSelecionado?.label
+      || (canalDaConversa
+        ? (conversaSelecionada.instancia || 'Canal atual da conversa')
+        : (verificandoCanais ? 'Verificando canais autorizados' : 'Nenhum canal autorizado'));
 
     return (
       <div className="bg-emerald-50 border-t border-emerald-200 px-5 py-4 flex flex-col gap-3">
@@ -84,10 +99,10 @@ export default function ChatMessageFooter({
           </div>
           <Button
             size="sm"
-            disabled={!canalSelecionado}
+            disabled={!podeReabrir}
             className="bg-emerald-600 hover:bg-emerald-700 gap-1.5 text-white shrink-0"
             onClick={async () => {
-              if (!canalSelecionado) { toast.error('Nenhum canal autorizado disponível.'); return; }
+              if (!podeReabrir) { toast.error('Nenhum canal autorizado disponível.'); return; }
               const dadosCanal = conversaSelecionada.connection_id ? {} : canalSelecionado.tipo === 'dapi'
                 ? { tipo_conexao: 'dapi', canal_origem: 'dapi', provider: 'dapi', connection_id: canalSelecionado.value }
                 : { tipo_conexao: 'meta_oficial', canal_origem: 'meta', provider: 'whatsapp_meta', connection_id: canalSelecionado.value };

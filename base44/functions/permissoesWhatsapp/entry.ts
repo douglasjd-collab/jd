@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { carregarAcessoWhatsapp, parseMapaPermissoes } from '../../shared/acessoWhatsappShared.ts';
+import { carregarAcessoWhatsapp, lerComEspera, parseMapaPermissoes } from '../../shared/acessoWhatsappShared.ts';
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Configuração e leitura das permissões de WhatsApp por colaborador e conexão.
@@ -100,16 +100,16 @@ export default async function (req: Request): Promise<Response> {
 
     if (modo === 'minhas') {
       const acesso = await carregarAcessoWhatsapp({ db, user, empresaId });
-      const conexoes = await db.WhatsappConnection.filter({ empresa_id: empresaId, is_active: true }, '-created_date', 100);
+      const conexoes = await lerComEspera(() => db.WhatsappConnection.filter({ empresa_id: empresaId, is_active: true }, '-created_date', 100));
       const autorizadas = conexoes.filter((c: any) => acesso.irrestrito || acesso.conexoesPermitidas.includes(c.id));
       // Canal padrão do atendente: é por ele que o CRM inicia/retoma conversas
       // quando a conversa ainda não tem canal definido. Nunca troca a instância
       // de uma conversa já vinculada.
-      const permissoes = await db.PermissaoWhatsappColaborador.filter(
+      const permissoes = await lerComEspera(() => db.PermissaoWhatsappColaborador.filter(
         { empresa_id: empresaId, colaborador_user_id: user.id, ativo: true },
         '-updated_date',
         200
-      ).catch(() => []);
+      )).catch(() => []);
       const padraoPorConexao: Record<string, boolean> = {};
       for (const p of permissoes as any[]) {
         if (p?.connection_id && p.responsavel_padrao) padraoPorConexao[p.connection_id] = true;
