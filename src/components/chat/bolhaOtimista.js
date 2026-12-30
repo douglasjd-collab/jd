@@ -34,6 +34,7 @@ export function construirBolhaOtimista(envio) {
     fila_envio_estado: envio.estado || 'preparando',
     fila_envio_progresso: envio.progresso || 0,
     fila_envio_erro: envio.erro || null,
+    fila_envio_pode_reenviar: envio.podeReenviar,
     resposta_para_texto: resposta?.texto || null,
     resposta_para_nome: resposta
       ? (resposta.remetente === 'vendedor'

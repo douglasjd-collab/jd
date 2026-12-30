@@ -13,11 +13,12 @@
 //
 // Não altera o backend (enviarMensagemWhatsapp já atende texto e mídia).
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import * as fila from './filaEnvioStore';
 import { construirBolhaOtimista } from './bolhaOtimista';
+import { enviarWhatsappDireto } from './envioWhatsappDireto';
 
 const QKEY_PREFIX = 'mensagens-whatsapp';
 
@@ -71,6 +72,7 @@ function substituirTempIdPorReal(queryClient, conversaId, tempId, realId, extras
 
 function atualizarEnvioCache(queryClient, envio) {
   // emit() pode ser reentrante: outro ouvinte já avançou o mesmo envio.
+  if (!envio) return;
   envio = fila.getEnvio(envio.tempId);
   if (!envio) return;
   const key = qkey(envio.conversaId);
@@ -85,6 +87,7 @@ function atualizarEnvioCache(queryClient, envio) {
       fila_envio_estado: confirmado ? null : envio.estado,
       fila_envio_progresso: confirmado ? null : envio.progresso,
       fila_envio_erro: confirmado ? null : envio.erro,
+      fila_envio_pode_reenviar: envio.podeReenviar,
     };
     return novo;
   });
@@ -95,27 +98,6 @@ function removerEnvioCache(queryClient, conversaId, tempId) {
   queryClient.setQueryData(key, (old = []) => {
     if (!Array.isArray(old)) return old;
     return old.filter((m) => m.id !== tempId);
-  });
-}
-
-// Leitura de arquivo com progresso real (FileReader.onprogress). Retorna
-// { base64 } em sucesso e dispara onProgress(pct 0..1) durante a leitura.
-function lerArquivoBase64ComProgresso(file, onProgress) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onprogress = (ev) => {
-      if (ev.lengthComputable && ev.loaded && ev.total) {
-        try { onProgress(Math.min(1, ev.loaded / ev.total)); } catch (_) {}
-      }
-    };
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const base64 = result.includes(',') ? result.split(',').pop() : result;
-      resolve({ base64 });
-    };
-    reader.onerror = () => reject(reader.error || new Error('Falha ao ler arquivo'));
-    reader.onabort = () => reject(new Error('Leitura cancelada'));
-    reader.readAsDataURL(file);
   });
 }
 
@@ -149,62 +131,17 @@ function validarAntesDeEnviar(envio) {
  *
  * enqueue() retorna imediatamente — o pipeline roda em background.
  */
+const enviosEmCurso = new Map();
 export function useFilaEnvio({ aoConfirmarEnvio } = {}) {
   const queryClient = useQueryClient();
-  const pipelineRefs = useRef(new Map()); // tempId -> AbortController
-  const inFlight = useRef(new Set());
-  // Avisa a tela quando o provedor confirma o envio: é o sinal para o cartão
-  // da conversa zerar o alerta de "aguardando resposta".
   const aoConfirmarEnvioRef = useRef(aoConfirmarEnvio);
   aoConfirmarEnvioRef.current = aoConfirmarEnvio;
-
-  // Loop central: observa o store; sempre que um item passa para "preparando"
-  // (novo ou reenvio), dispara o pipeline (uma vez por tempId).
-  useEffect(() => {
-    const unsubscribe = fila.subscribe((snapshot) => {
-      for (const envio of snapshot) {
-        if (envio.estado === 'preparando' && !inFlight.current.has(envio.tempId)) {
-          // Cancelado enquanto esperava? pula.
-          const fresco = fila.getEnvio(envio.tempId);
-          if (!fresco || fresco.estado !== 'preparando') continue;
-          inFlight.current.add(envio.tempId);
-          // Dispara sem await — executa em segundo plano
-          rodarPipeline(envio.tempId, queryClient, pipelineRefs, aoConfirmarEnvioRef).catch((err) => {
-            console.error('[filaEnvio] erro pipeline', err);
-            fila.setErro(envio.tempId, err?.message || 'Erro inesperado');
-            atualizarEnvioCache(queryClient, fila.getEnvio(envio.tempId) || envio);
-          }).finally(() => {
-            inFlight.current.delete(envio.tempId);
-          });
-        }
-        // Se um item foi cancelado, abortar pipeline em andamento
-        if (envio.estado === 'cancelado') {
-          const ctrl = pipelineRefs.current.get(envio.tempId);
-          if (ctrl) {
-            try { ctrl.abort(); } catch (_) {}
-            pipelineRefs.current.delete(envio.tempId);
-          }
-          // Remoção visual da bolha cancelada (somente se ainda em "preparando..enviando")
-          const fresco = fila.getEnvio(envio.tempId);
-          if (fresco && (!fresco.realId)) {
-            removerEnvioCache(queryClient, envio.conversaId, envio.tempId);
-          }
-        }
-      }
-    });
-    return unsubscribe;
-  }, [queryClient]);
-
-  // Sincroniza estado do store -> cache (somente estados de progresso/erro)
-  useEffect(() => {
-    const unsubscribe = fila.subscribe((snapshot) => {
-      for (const envio of snapshot) {
-        if (['preparando', 'carregando', 'na_fila', 'enviando', 'falhou', 'enviada', 'entregue', 'lida'].includes(envio.estado)) {
-          atualizarEnvioCache(queryClient, envio);
-        }
-      }
-    });
-    return unsubscribe;
+  const iniciar = useCallback((tempId) => {
+    if (enviosEmCurso.has(tempId)) return;
+    const ctrl = new AbortController();
+    enviosEmCurso.set(tempId, ctrl);
+    void rodarPipeline(tempId, queryClient, ctrl, aoConfirmarEnvioRef)
+      .finally(() => enviosEmCurso.delete(tempId));
   }, [queryClient]);
 
   const enqueue = useCallback((input) => {
@@ -236,14 +173,21 @@ export function useFilaEnvio({ aoConfirmarEnvio } = {}) {
     const bolha = construirBolhaOtimista(fila.getEnvio(tempId));
     setMensagemCache(queryClient, envioInput.conversaId, (old) => (bolha ? [...old, bolha] : old));
 
+    iniciar(tempId);
     return tempId;
-  }, [queryClient]);
+  }, [queryClient, iniciar]);
 
   const cancelar = useCallback((tempId) => {
+    const envio = fila.getEnvio(tempId);
+    if (!envio || envio.estado === 'enviando') return;
+    enviosEmCurso.get(tempId)?.abort();
     fila.cancelar(tempId);
-  }, []);
+    removerEnvioCache(queryClient, envio.conversaId, tempId);
+  }, [queryClient]);
 
   const reenviar = useCallback((tempId) => {
+    const anterior = fila.getEnvio(tempId);
+    if (!anterior || anterior.estado !== 'falhou' || anterior.podeReenviar === false || enviosEmCurso.has(tempId)) return;
     fila.reenviar(tempId);
     // garantir que a bolha esteja visível novamente com estado preparando
     const envio = fila.getEnvio(tempId);
@@ -263,7 +207,8 @@ export function useFilaEnvio({ aoConfirmarEnvio } = {}) {
         return bolha ? [...old, bolha] : old;
       });
     }
-  }, [queryClient]);
+    iniciar(tempId);
+  }, [queryClient, iniciar]);
 
   const getStatus = useCallback((tempId) => fila.getEnvio(tempId), []);
 
@@ -272,152 +217,29 @@ export function useFilaEnvio({ aoConfirmarEnvio } = {}) {
 
 // Pipeline de envio. Executa fora do React (useRef-safe), mas toca no cache
 // via queryClient. Roda 1 vez por tempId, controlado pelo hook.
-async function rodarPipeline(tempId, queryClient, pipelineRefs, aoConfirmarEnvioRef) {
+async function rodarPipeline(tempId, queryClient, ctrl, aoConfirmarEnvioRef) {
   const envio0 = fila.getEnvio(tempId);
   if (!envio0) return;
-
-  // Abort controller — permite cancelar upload mid-flight
-  const ctrl = new AbortController();
-  pipelineRefs.current.set(tempId, ctrl);
-
+  const etapa = (estado) => {
+    fila.patch(tempId, { estado, progresso: 0 });
+    atualizarEnvioCache(queryClient, fila.getEnvio(tempId));
+  };
   try {
-    // Stage 1: preparando → carregando (se houver arquivo) com progresso real
-    if (envio0.arquivo && envio0.arquivo.file && !envio0.arquivo.base64) {
-      // arquivo ainda em File — precisa ler como base64
-      fila.setProgresso(tempId, 5, 'carregando');
-    } else if (envio0.arquivo?.base64) {
-      // já base64 (preview de áudio ou template feito pelo form)
-      fila.patch(tempId, { arquivo: { ...envio0.arquivo }, estado: 'na_fila', progresso: 75 });
-    } else {
-      // texto puro
-      fila.setProgresso(tempId, 70, 'enviando');
-    }
-
-    let arquivoPayload = envio0.arquivo || null;
-
-    // Caminho rápido da D-API: o arquivo é enviado uma única vez ao storage e
-    // o backend recebe somente a URL. Evita File→Base64→HTTP→File→novo upload.
-    const convEnvio = envio0.conversa || null;
-    // A conversa pode ser identificada como D-API por diferentes campos,
-    // dependendo se foi criada pelo CRM, recebida pelo webhook ou alterada
-    // manualmente no seletor de canal. Todos precisam usar o upload por URL:
-    // mídia em base64 pode ultrapassar o limite da chamada antes de chegar ao backend.
-    const canalDapiDireto =
-      convEnvio?.canal_atendimento === 'dapi' ||
-      convEnvio?.canal_preferencial === 'dapi' ||
-      convEnvio?.canal_origem === 'dapi' ||
-      convEnvio?.provider === 'dapi' ||
-      convEnvio?.tipo_conexao === 'dapi' ||
-      (String(convEnvio?.instancia || '').trim().toUpperCase() === 'CRM JD' &&
-        convEnvio?.tipo_conexao !== 'meta_oficial');
-
-    // Se arquivo veio como File, preparar conforme o canal
-    if (envio0.arquivo && envio0.arquivo.file && !envio0.arquivo.base64) {
-      if (canalDapiDireto && String(envio0.arquivo.tipo || '').startsWith('audio/')) {
-        // Áudio D-API não usa Core.UploadFile: esse serviço tem cota mensal.
-        // O MP3 é convertido para base64 e o backend o encaminha diretamente.
-        const { base64 } = await lerArquivoBase64ComProgresso(envio0.arquivo.file, (pct) => {
-          const progressoFinal = Math.round(5 + pct * 70);
-          fila.setProgresso(tempId, progressoFinal);
-        });
-        arquivoPayload = {
-          base64,
-          nome: envio0.arquivo.nome,
-          tipo: envio0.arquivo.tipo || 'audio/mpeg',
-          tamanho: envio0.arquivo.tamanho || envio0.arquivo.file.size || 0,
-          dapi_audio_direto: true,
-        };
-        fila.setProgresso(tempId, 80, 'enviando');
-      } else if (canalDapiDireto) {
-        fila.setProgresso(tempId, 20, 'carregando');
-        const upload = await base44.integrations.Core.UploadFile({ file: envio0.arquivo.file });
-        if (!upload?.file_url) throw new Error('Não foi possível preparar o arquivo');
-        arquivoPayload = {
-          url: upload.file_url,
-          preuploaded_dapi: true,
-          nome: envio0.arquivo.nome,
-          tipo: envio0.arquivo.tipo,
-          tamanho: envio0.arquivo.tamanho || envio0.arquivo.file.size || 0,
-        };
-        fila.setProgresso(tempId, 80, 'enviando');
-      } else {
-        const { base64 } = await lerArquivoBase64ComProgresso(envio0.arquivo.file, (pct) => {
-          const progressoFinal = Math.round(5 + pct * 65);
-          fila.setProgresso(tempId, progressoFinal);
-        });
-        arquivoPayload = {
-          base64,
-          nome: envio0.arquivo.nome,
-          tipo: envio0.arquivo.tipo,
-          tamanho: envio0.arquivo.tamanho || envio0.arquivo.file.size || 0,
-        };
-        fila.setProgresso(tempId, 75, 'na_fila');
-      }
-    }
-
-    // Stage 2: na_fila → enviando (chamada ao backend)
-    if (ctrl.signal.aborted) throw new Error('Envio cancelado');
-
-    fila.setProgresso(tempId, 85, 'enviando');
-
-    // Resolver destinatário igual ao BatePapo usa (grupos via whatsapp_id)
-    const conv = envio0.conversa || null;
-    const isGrupo = conv?.whatsapp_id?.includes('@g.us');
-    const destinatario = isGrupo ? conv.whatsapp_id : envio0.numeroCliente;
-
-    const payload = {
-      conversa_id: envio0.conversaId,
-      mensagem_texto: envio0.texto,
-      numero_cliente: destinatario,
-      empresa_id: envio0.empresaId,
-      arquivo: arquivoPayload,
-      resposta_para_texto: envio0.mensagemParaResponder?.texto || null,
-      resposta_para_nome: envio0.mensagemParaResponder
-        ? (envio0.mensagemParaResponder.remetente === 'vendedor'
-            ? (envio0.mensagemParaResponder.usuario_nome || 'Você')
-            : (conv?.cliente_nome || 'Cliente'))
-        : null,
-      resposta_para_message_id: envio0.mensagemParaResponder?.whatsapp_message_id || null,
-      resposta_para_id: envio0.mensagemParaResponder?.id || null,
-    };
-
-    let resp;
-    const invocarEnvio = () => base44.functions.invoke('enviarMensagemWhatsapp', payload);
-    try {
-      try {
-        resp = await invocarEnvio();
-      } catch (erro) {
-        const espera = fila.atrasoValidacaoEnvio(erro?.response?.status, erro?.response?.data);
-        if (espera === null) throw erro;
-        await new Promise(resolve => setTimeout(resolve, espera + Math.random() * 500));
-        if (fila.getEnvio(tempId)?.estado !== 'enviando') return;
-        resp = await invocarEnvio();
-      }
-    } catch (err) {
-      if (fila.getEnvio(tempId)?.estado === 'cancelado') return;
-      const detalhe = err?.response?.data?.error || err?.response?.data?.details;
-      fila.setErro(tempId, typeof detalhe === 'string' ? detalhe : (err?.message || 'Falha de comunicação com o servidor'));
-      atualizarEnvioCache(queryClient, fila.getEnvio(tempId) || envio0);
-      return;
-    }
-
-    if (!resp?.data?.success) {
-      const msg = resp?.data?.error || 'Ocorreu um erro ao enviar a mensagem';
-      fila.setErro(tempId, msg);
-      atualizarEnvioCache(queryClient, fila.getEnvio(tempId) || envio0);
-      return;
-    }
-
+    const data = await enviarWhatsappDireto(base44, {
+      conversa: envio0.conversa, empresaId: envio0.empresaId,
+      texto: envio0.texto, arquivo: envio0.arquivo, mensagemParaResponder: envio0.mensagemParaResponder,
+    }, { signal: ctrl.signal, aoPreparar: () => etapa('carregando'), aoEnviar: () => etapa('enviando') });
+    const resp = { data };
     window.dispatchEvent(new CustomEvent('atendimento:resposta-confirmada', {
       detail: { empresaId: envio0.empresaId, conversaId: envio0.conversaId }
     }));
     const realId = resp.data.message_id || null;
     const whatsappId = resp.data.whatsapp_id || null;
 
-    if (arquivoPayload?.url || resp.data.arquivo_url) {
+    if (resp.data.arquivo_url) {
       fila.patch(tempId, { arquivo: {
         ...envio0.arquivo,
-        url: resp.data.arquivo_url || arquivoPayload.url,
+        url: resp.data.arquivo_url,
       } });
     }
     // Stage 3: enviada — substitui o tempId pelo ID real no cache
@@ -461,9 +283,7 @@ async function rodarPipeline(tempId, queryClient, pipelineRefs, aoConfirmarEnvio
       removerEnvioCache(queryClient, envio0.conversaId, tempId);
       return;
     }
-    fila.setErro(tempId, err?.message || 'Falha no envio');
+    fila.patch(tempId, { estado: 'falhou', erro: err?.message || 'Falha no envio', podeReenviar: err?.podeReenviar === true });
     atualizarEnvioCache(queryClient, fila.getEnvio(tempId) || envio0);
-  } finally {
-    pipelineRefs.current.delete(tempId);
   }
 }
