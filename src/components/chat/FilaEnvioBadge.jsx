@@ -16,7 +16,7 @@ import { Loader2, AlertCircle, RotateCcw, X } from 'lucide-react';
 const ESTADO_LABEL = {
   preparando: 'Preparando envio...',
   carregando: 'Carregando mídia...',
-  na_fila: 'Na fila de envio...',
+  na_fila: 'Aguardando validação do CRM...',
   enviando: 'Enviando...',
   enviada: 'Enviada',
   entregue: 'Entregue',
@@ -53,7 +53,7 @@ export default function FilaEnvioBadge({ mensagem, onReenviarEnvio, onCancelarEn
     return (
       <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-700">
         <Loader2 className="w-3 h-3 animate-spin flex-shrink-0" />
-        <span className="flex-1">{estado === 'carregando' ? 'Preparando mídia...' : 'Enviando...'}</span>
+        <span className="flex-1">{estado === 'carregando' ? 'Preparando mídia...' : estado === 'na_fila' ? ESTADO_LABEL.na_fila : 'Enviando...'}</span>
         {podeCancelar && <button type="button" title="Cancelar preparação"
           className="p-1 rounded-full hover:bg-emerald-50 text-slate-400 hover:text-red-500"
           onClick={(e) => { e.stopPropagation(); onCancelarEnvio(mensagem.id); }}>

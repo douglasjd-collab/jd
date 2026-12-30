@@ -1139,8 +1139,8 @@ export default function BatePapo() {
           if (local) { msgData.conversa_id = local.conversa_id || key[1]; break; }
         }
       }
-      // Recibos em lote podem conter só id/status, sem remetente ou conversa.
-      if (msgData.status === 'lida' || msgData.lida_em) reconciliarLeitura();
+      // ACK do WhatsApp não é leitura do atendente no CRM. O cache local
+      // atualiza o tique, sem solicitar uma nova contagem de outros contatos.
       if (!msgData.conversa_id) return;
 
       console.log(`🟢 Update msg via subscription: ${msgData.id} → status: ${msgData.status}`);
@@ -1161,7 +1161,7 @@ export default function BatePapo() {
       });
     });
     return unsub;
-  }, [empresaId, queryClient, reconciliarLeitura]);
+  }, [empresaId, queryClient]);
 
   useEffect(() => {
     if (!empresaId || !refetchConversas) return;
@@ -1178,7 +1178,7 @@ export default function BatePapo() {
         resumoAtual?.ultimo_remetente === 'vendedor' &&
         new Date(msgData.data_envio).getTime() <= new Date(resumoAtual.data_ultima_mensagem).getTime();
       // Reconciliar também quando a resposta veio pelo celular/WhatsApp.
-      if (msgData.remetente === 'vendedor' && !msgData.mensagem_tecnica && !['erro', 'pendente'].includes(msgData.status)) {
+      if (!resumoAtual && msgData.remetente === 'vendedor' && !msgData.mensagem_tecnica && !['erro', 'pendente'].includes(msgData.status)) {
         reconciliarLeitura();
       }
 

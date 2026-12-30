@@ -1,3 +1,4 @@
+import { envioWhatsappEmCurso } from '@/components/chat/atividadeEnvioWhatsapp';
 import { permissoesEfetivas } from './components/forms/permissoesPerfil';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
@@ -201,7 +202,7 @@ export default function Layout({ children, currentPageName }) {
   useEffect(() => {
     if (!user?.empresa_id) return;
     const atualizarNaoLidas = () => {
-      if (document.visibilityState === 'hidden') return;
+      if (document.visibilityState === 'hidden' || envioWhatsappEmCurso()) return;
       base44.functions.invoke('contarNaoLidasBatePapo', { empresa_id: user.empresa_id })
         .then(resp => {
           const total = resp?.data?.total;

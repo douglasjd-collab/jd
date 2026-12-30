@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 import { criarFilaContadores } from './filaContadores';
+import { envioWhatsappEmCurso, aoMudarAtividadeEnvio } from './atividadeEnvioWhatsapp';
 import { aplicarContagemServidor, contagemCobreResumo } from './indicadoresConversa';
 
 const assinatura = c => [c?.data_ultima_mensagem,c?.ultimo_remetente,c?.status,c?.resolucao_ligacao_ate].join('|');
@@ -19,7 +20,7 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
     const vistos=new Map(), recebimentos=new Map();
     const listaPorId=()=>new Map((listaRef.current||[]).map(c=>[c.id,c]));
     const fila=criarFilaContadores({
-      visivel:()=>document.visibilityState!=='hidden',
+      visivel:()=>document.visibilityState!=='hidden' && !envioWhatsappEmCurso(),
       consultar:async ids=>{
         const porId=listaPorId();
         const versoes=new Map(ids.map(id=>[id,versoesLeitura.current.get(id)]));
@@ -73,10 +74,11 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
       fila.adicionar(permitidos,true);
     }};
     atualizar(true);
-    const intervalo=setInterval(()=>atualizar(true),60000);
+    const intervalo=setInterval(()=>atualizar(true),120000);
+    const sairAtividade=aoMudarAtividadeEnvio(()=>{if(!envioWhatsappEmCurso())fila.retomar();});
     const voltar=()=>{if(document.visibilityState==='visible'){fila.retomar();atualizar(true);}};
     document.addEventListener('visibilitychange',voltar);
-    return ()=>{ativo=false;fila.parar();clearInterval(intervalo);document.removeEventListener('visibilitychange',voltar);controlador.current=null;};
+    return ()=>{ativo=false;sairAtividade();fila.parar();clearInterval(intervalo);document.removeEventListener('visibilitychange',voltar);controlador.current=null;};
   },[escopo,empresaId,aoAtualizar,versoesLeitura]);
 
   useEffect(()=>{controlador.current?.atualizar();},[conversaIdsKey]);

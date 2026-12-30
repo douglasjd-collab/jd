@@ -1,5 +1,5 @@
 // Estado local por mensagem: insere a bolha e inicia o transporte imediatamente.
-// Sem observador global, fila de espera ou repetição automática; a preparação
+// Sem fila geral de espera; nova tentativa só após validação comprovadamente anterior ao envio. A preparação
 // é necessária apenas para mídia. O backend continua sendo a fonte da confirmação.
 import { useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -216,7 +216,7 @@ async function rodarPipeline(tempId, queryClient, ctrl, aoConfirmarEnvioRef) {
     const data = await enviarWhatsappDireto(base44, {
       conversa: envio0.conversa, empresaId: envio0.empresaId,
       texto: envio0.texto, arquivo: envio0.arquivo, mensagemParaResponder: envio0.mensagemParaResponder,
-    }, { signal: ctrl.signal, aoPreparar: () => etapa('carregando'), aoEnviar: () => etapa('enviando') });
+    }, { signal: ctrl.signal, aoPreparar: () => etapa('carregando'), aoEnviar: () => etapa('enviando'), aoAguardarValidacao: () => etapa('na_fila') });
     const resp = { data };
     const realId = resp.data.message_id || null;
     const whatsappId = resp.data.whatsapp_id || null;

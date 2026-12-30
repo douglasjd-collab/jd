@@ -43,7 +43,10 @@ export function criarFilaContadores({consultar, receber, visivel, agora=Date.now
         if(emVoo.get(x.id)===rodada) emVoo.delete(x.id);
         if(ativo && falhas.includes(x.id) && ultima.get(x.id)===rodada && !fila.has(x.id)){
           const tentativa=x.tentativa+1;
-          fila.set(x.id,{...x,canal:'urgente',tentativa,ate:agora()+Math.min(15000,500*2**Math.min(tentativa,5))});
+          // Um lote histórico indisponível fica na fila histórica. Dividi-lo
+          // em dezenas de chamadas urgentes agrava a saturação da API.
+          const espera=nome==='normal'?Math.min(120000,15000*2**Math.min(tentativa,3)):Math.min(30000,500*2**Math.min(tentativa,6));
+          fila.set(x.id,{...x,canal:nome,tentativa,ate:agora()+espera});
         }
       }
       canal.rodando=false;retomar();
