@@ -63,6 +63,29 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
     });
     const aoEnviar = e => { if (e.detail?.empresaId === empresaId) mudou(e.detail.conversaId); };
     window.addEventListener('atendimento:resposta-confirmada', aoEnviar);
+    const aoResolver = e => {
+      if (e.detail?.empresaId !== empresaId) return;
+      const id = e.detail.conversaId;
+      if (e.detail.pendente === false) setDados(prev => {
+        if (!prev) return prev;
+        const prox = {...prev};
+        for (const tipo of ['aguardando','recentes','adiados']) {
+          const lista = prev[tipo] || [];
+          prox[tipo] = lista.filter(x => x.conversa_id !== id);
+          const removidos = lista.length - prox[tipo].length;
+          if (removidos) {
+            prox['total_'+tipo] = Math.max(0,(prev['total_'+tipo] || 0)-removidos);
+            if (tipo !== 'recentes') prox.total = Math.max(0,(prox.total || 0)-removidos);
+          }
+        }
+        return prox;
+      });
+      mudou(id);
+    };
+    window.addEventListener('atendimento:ligacao-resolvida',aoResolver);
+    const unsubConversa = base44.entities.ConversaWhatsapp.subscribe(event => {
+      if (event.data?.empresa_id === empresaId && event.data?.resolucao_ligacao_ate) mudou(event.data.id || event.id);
+    });
     const intervalo = window.setInterval(() => {
       if (document.visibilityState === 'visible') buscar();
     }, INTERVALO_MS);
@@ -72,7 +95,8 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
     document.addEventListener('visibilitychange', aoVoltar);
 
     return () => {
-      unsubscribe();
+      unsubscribe(); unsubConversa();
+      window.removeEventListener('atendimento:ligacao-resolvida',aoResolver);
       clearTimeout(timer);
       prioridades.current.clear();
       window.removeEventListener('atendimento:resposta-confirmada', aoEnviar);

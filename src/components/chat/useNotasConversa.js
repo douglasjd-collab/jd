@@ -27,16 +27,17 @@ export default function useNotasConversa(conversa, user, empresaId) {
     });
   }, [conversa?.id, empresaId, user?.id, queryClient]);
   const refresh = () => queryClient.invalidateQueries({queryKey: key});
-  const salvar = async (texto, visibilidade, nota, referencia) => {
+  const salvar = async (texto, visibilidade, nota, referencia, resolverLigacao = false) => {
     const conteudo = texto.trim();
     if (!conteudo || conteudo.length > 10000) throw new Error('Escreva uma nota de até 10.000 caracteres.');
     const atual = await base44.entities.ConversaWhatsapp.get(conversa.id);
+    let salva;
     if (nota) {
-      await base44.entities.NotaConversa.update(nota.id, {
+      salva = await base44.entities.NotaConversa.update(nota.id, {
         texto: conteudo, visibilidade, editada_em: new Date().toISOString()
       });
     } else {
-      await base44.entities.NotaConversa.create({
+      salva = await base44.entities.NotaConversa.create({
         empresa_id: atual.empresa_id, conversa_id: atual.id, texto: conteudo, visibilidade,
         mensagem_referencia_id: referencia?.id || '',
         mensagem_referencia_texto: (referencia?.texto || '').slice(0, 500),
@@ -46,6 +47,17 @@ export default function useNotasConversa(conversa, user, empresaId) {
       });
     }
     await refresh();
+    if (resolverLigacao) {
+      const { data } = await base44.functions.invoke('resolverAtendimentoLigacao', { conversa_id: atual.id, nota_id: salva?.id || nota?.id });
+      if (!data?.success) throw new Error(data?.error || 'Nota salva, mas a resolução ainda não foi registrada. Edite a nota para tentar novamente.');
+      const campos = { resolucao_ligacao_ate: data.resolucao_ligacao_ate };
+      for (const prefixo of ['conversas-whatsapp', 'busca-conversas-global', 'conversas-flutuante']) {
+        queryClient.setQueriesData({queryKey:[prefixo,empresaId]}, old => Array.isArray(old) ? old.map(c => c.id === atual.id ? {...c,...campos} : c) : old);
+      }
+      window.dispatchEvent(new CustomEvent('atendimento:ligacao-resolvida',{detail:{empresaId,conversaId:atual.id,...campos,pendente:data.pendente}}));
+      return {resolvida:true};
+    }
+    return {resolvida:false};
   };
   const excluir = async (nota) => {
     await base44.entities.NotaConversa.delete(nota.id);

@@ -512,6 +512,18 @@ export default async function (req: Request): Promise<Response> {
     // usuários consultando ao mesmo tempo não repetem as mesmas leituras.
     const dados = await carregarDadosAlertas(db, empresaId);
     const { mapa, porId } = dados;
+    // A resolução explícita pode chegar enquanto a lista compartilhada ainda
+    // está em cache. Atualize só as conversas solicitadas, antes de calcular.
+    const idsRevalidados = [...new Set(Array.isArray(body.revalidar) ? body.revalidar.filter((id: any) => typeof id === 'string') : [])].slice(0, MAX_RECALCULOS_POR_CHAMADA);
+    if (idsRevalidados.length) {
+      const frescas = comoLista(await db.ConversaWhatsapp.filter({empresa_id:empresaId,id:{$in:idsRevalidados}},'-updated_date',idsRevalidados.length));
+      for (const c of frescas) if (podeAcessarConversa(acesso,c)) {
+        const anterior = porId.get(c.id);
+        porId.set(c.id,c);
+        if (anterior?.resolucao_ligacao_ate !== c.resolucao_ligacao_ate) dados.recalcTentadoEm.delete(c.id);
+      }
+    }
+
 
     // Janela recente: recálculo barato dos últimos 7 dias (a rotina de
     // inatividade encerra conversas paradas há mais tempo). O que está fora da
