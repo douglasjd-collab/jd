@@ -9,6 +9,8 @@ import { Loader2, Search, X, Minimize2, ChevronLeft, Camera } from 'lucide-react
 import MensagemItem from '@/components/chat/MensagemItem';
 import { filtrarMensagensVisiveis } from '@/components/chat/mensagensVisiveis';
 import EnviarMensagemForm from '@/components/chat/EnviarMensagemForm';
+import { enviarWhatsappDireto } from './envioWhatsappDireto';
+import { mesclarHistoricoMensagens } from './cacheMensagens';
 import AvatarContato from '@/components/chat/AvatarContato';
 import { toast } from 'sonner';
 import { format } from 'date-fns';
@@ -138,8 +140,7 @@ export default function ChatFlutuante({ empresaId, user, captureTargetRef, captu
       if (m?.conversa_id !== conversaId) return;
       queryClient.setQueryData(['mensagens-flutuante', conversaId], (old = []) => {
         if (old.some(x => x.id === m.id)) return old;
-        const base = m.remetente === 'vendedor' ? old.filter(x => !x.id?.startsWith('temp_')) : old;
-        return [...base, m];
+        return mesclarHistoricoMensagens(old, [m]);
       });
       setTimeout(() => scrollRef.current?.scrollToBottom?.(), 50);
     });
@@ -154,74 +155,46 @@ export default function ChatFlutuante({ empresaId, user, captureTargetRef, captu
     }
   }, [mensagens]);
 
-  // Converte File → base64 (o backend enviarMensagemWhatsapp espera base64, não File)
-  const fileParaBase64 = (file) => new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const base64 = result.includes(',') ? result.split(',').pop() : result;
-      resolve(base64);
-    };
-    reader.onerror = () => reject(reader.error || new Error('Falha ao ler arquivo'));
-    reader.readAsDataURL(file);
-  });
-
-  // Envio de mensagem (mesma função do BatePapo)
+  // Transporte compartilhado com o Bate-Papo.
   const enviarMutation = useMutation({
-    mutationFn: async ({ texto, arquivo, mensagemParaResponder }) => {
-      const destinatario = isGrupo(conversaSelecionada) ? conversaSelecionada.whatsapp_id : conversaSelecionada.cliente_telefone;
-      // Se arquivo veio como File (não base64), converter antes de enviar ao backend
-      let arquivoPayload = arquivo;
-      if (arquivo?.file && !arquivo.base64) {
-        const base64 = await fileParaBase64(arquivo.file);
-        arquivoPayload = {
-          base64,
-          nome: arquivo.nome,
-          tipo: arquivo.tipo,
-          tamanho: arquivo.tamanho || arquivo.file.size || 0,
-        };
-      }
-      const resp = await base44.functions.invoke('enviarMensagemWhatsapp', {
-        conversa_id: conversaSelecionada.id,
-        mensagem_texto: texto,
-        numero_cliente: destinatario,
-        empresa_id: empresaId,
-        arquivo: arquivoPayload,
-        resposta_para_texto: mensagemParaResponder?.texto || null,
-        resposta_para_nome: mensagemParaResponder ? (mensagemParaResponder.remetente === 'vendedor' ? (mensagemParaResponder.usuario_nome || 'Você') : (conversaSelecionada?.cliente_nome || 'Cliente')) : null,
-        resposta_para_message_id: mensagemParaResponder?.whatsapp_message_id || null,
-        resposta_para_id: mensagemParaResponder?.id || null,
-      });
-      if (!resp?.data?.success) throw new Error(resp?.data?.error || 'Erro ao enviar');
-      return resp.data;
-    },
-    onMutate: ({ texto, arquivo }) => {
-      const qk = ['mensagens-flutuante', conversaId];
+    mutationFn: ({ texto, arquivo, mensagemParaResponder, conversa = conversaSelecionada }) =>
+      enviarWhatsappDireto(base44, { conversa, empresaId, texto, arquivo, mensagemParaResponder }),
+    onMutate: ({ texto, arquivo, conversa = conversaSelecionada }) => {
+      const id = conversa?.id;
+      const qk = ['mensagens-flutuante', id];
+      const tempId = 'temp_' + crypto.randomUUID();
       let tipo = 'texto';
       if (arquivo?.tipo?.includes('image')) tipo = 'imagem';
       else if (arquivo?.tipo?.includes('audio')) tipo = 'audio';
       else if (arquivo?.tipo?.includes('video')) tipo = 'video';
       else if (arquivo?.tipo?.includes('pdf')) tipo = 'pdf';
       queryClient.setQueryData(qk, (old = []) => [...old, {
-        id: `temp_${Date.now()}`, conversa_id: conversaId, remetente: 'vendedor',
+        id: tempId, conversa_id: id, remetente: 'vendedor',
         tipo_conteudo: tipo, texto: texto || arquivo?.nome || 'Arquivo',
-        data_envio: new Date().toISOString(), status: 'pendente',
+        data_envio: new Date().toISOString(), status: 'pendente', arquivo_nome: arquivo?.nome || null,
+        usuario_nome: user?.nome || user?.full_name || 'Atendente',
       }]);
+      return { qk, tempId };
     },
-    onError: (err) => toast.error(err.message || 'Erro ao enviar'),
-    onSuccess: async (data, vars) => {
-      if (conversaSelecionada) {
-        const msg = vars.texto || (vars.arquivo?.nome || '');
-        const expira = new Date(Date.now() + 30 * 60 * 1000).toISOString();
-        base44.entities.ConversaWhatsapp.update(conversaSelecionada.id, {
-          ultima_mensagem: msg, data_ultima_mensagem: new Date().toISOString(),
-          ultimo_remetente: 'vendedor',
-          responsavel_id: user?.colaborador_id || user?.id,
-          responsavel_nome: user?.nome || user?.full_name || 'Atendente',
-          responsavel_expira_em: expira,
-        }).catch(() => {});
-      }
-      queryClient.refetchQueries({ queryKey: ['mensagens-flutuante', conversaId], type: 'active' });
+    onError: (err, _vars, ctx) => {
+      if (ctx) queryClient.setQueryData(ctx.qk, (old = []) => old.filter(m => m.id !== ctx.tempId));
+      toast.error(err.message || 'Erro ao enviar');
+    },
+    onSuccess: (data, _vars, ctx) => {
+      if (!ctx) return;
+      queryClient.setQueryData(ctx.qk, (old = []) => {
+        const local = old.find(m => m.id === ctx.tempId);
+        const outros = old.filter(m => m.id !== ctx.tempId);
+        if (!local) return outros;
+        const real = outros.find(m => m.id === data.message_id || (data.whatsapp_id && m.whatsapp_message_id === data.whatsapp_id));
+        return mesclarHistoricoMensagens(outros, [{ ...local,
+          id: data.message_id || ctx.tempId, status: 'enviada',
+          whatsapp_message_id: data.whatsapp_id, provider: data.provider,
+          arquivo_url: data.arquivo_url, ...real,
+        }]);
+      });
+      // O backend já gravou a responsabilidade, inclusive transferências.
+      if (!data.message_id || data.sync_pending) queryClient.invalidateQueries({ queryKey: ctx.qk });
     },
   });
 
@@ -243,7 +216,7 @@ export default function ChatFlutuante({ empresaId, user, captureTargetRef, captu
         const base64 = reader.result.split(',')[1];
         const nome = `${captureLabel}_${format(new Date(), 'ddMMyyy_HHmm')}.png`;
         // Enviar diretamente como imagem
-        await enviarMutation.mutateAsync({ texto: '', arquivo: { base64, nome, tipo: 'image/png' } });
+        await enviarMutation.mutateAsync({ texto: '', arquivo: { base64, nome, tipo: 'image/png' }, conversa: conversaSelecionada });
         toast.success('Print da simulação enviado!');
       };
       reader.readAsDataURL(blob);
@@ -411,8 +384,8 @@ export default function ChatFlutuante({ empresaId, user, captureTargetRef, captu
               )}
               <div className="flex-shrink-0 bg-white border-t">
                 <EnviarMensagemForm
-                  onEnviar={async ({ texto, arquivo }) => { await enviarMutation.mutateAsync({ texto, arquivo, mensagemParaResponder: null }); }}
-                  isLoading={enviarMutation.isPending || capturando}
+                  onEnviar={({ texto, arquivo }) => enviarMutation.mutate({ texto, arquivo, mensagemParaResponder: null, conversa: conversaSelecionada })}
+                  isLoading={capturando}
                   nomeUsuario={user?.full_name || user?.nome || ''}
                   empresaId={empresaId}
                   telefoneDestino={conversaSelecionada.cliente_telefone}

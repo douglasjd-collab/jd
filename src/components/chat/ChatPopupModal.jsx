@@ -9,6 +9,7 @@ import { Loader2, X, MoreVertical, Phone } from 'lucide-react';
 import MensagemItem from '@/components/chat/MensagemItem';
 import { filtrarMensagensVisiveis } from '@/components/chat/mensagensVisiveis';
 import EnviarMensagemForm from '@/components/chat/EnviarMensagemForm';
+import { enviarWhatsappDireto } from './envioWhatsappDireto';
 import AvatarContato from '@/components/chat/AvatarContato';
 import { toast } from 'sonner';
 import { formatarTelefoneBR } from '@/components/utils/formatarTelefone';
@@ -116,18 +117,8 @@ export default function ChatPopupModal({ open, onOpenChange, contato, empresaId,
   }, [mensagens]);
 
   const enviarMutation = useMutation({
-    mutationFn: async ({ texto, arquivo }) => {
-      if (!conversa) throw new Error('Nenhuma conversa encontrada para este contato');
-      const resp = await base44.functions.invoke('enviarMensagemWhatsapp', {
-        conversa_id: conversa.id,
-        mensagem_texto: texto,
-        numero_cliente: conversa.cliente_telefone,
-        empresa_id: empresaId,
-        arquivo,
-      });
-      if (!resp?.data?.success) throw new Error(resp?.data?.error || 'Erro ao enviar');
-      return resp.data;
-    },
+    mutationFn: ({ texto, arquivo }) =>
+      enviarWhatsappDireto(base44, { conversa, empresaId, texto, arquivo }),
     onMutate: async ({ texto, arquivo }) => {
       const queryKey = ['mensagens-popup', conversaId];
       await queryClient.cancelQueries({ queryKey });
@@ -155,12 +146,6 @@ export default function ChatPopupModal({ open, onOpenChange, contato, empresaId,
       toast.error(error.message);
     },
     onSuccess: async (data, variables) => {
-      if (conversa) {
-        await base44.entities.ConversaWhatsapp.update(conversa.id, {
-          ultima_mensagem: variables.texto || (variables.arquivo?.nome || ''),
-          data_ultima_mensagem: new Date().toISOString(),
-        });
-      }
       await queryClient.invalidateQueries({ queryKey: ['mensagens-popup', conversaId] });
       toast.success('Mensagem enviada');
     },
@@ -236,9 +221,7 @@ export default function ChatPopupModal({ open, onOpenChange, contato, empresaId,
               {/* Input */}
               <div className="flex-shrink-0 bg-white border-t">
                 <EnviarMensagemForm
-                  onEnviar={async ({ texto, arquivo }) => {
-                    await enviarMutation.mutateAsync({ texto, arquivo });
-                  }}
+                  onEnviar={({ texto, arquivo }) => enviarMutation.mutate({ texto, arquivo })}
                   isLoading={enviarMutation.isPending}
                   nomeUsuario={user?.full_name || ''}
                   empresaId={empresaId}

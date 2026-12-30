@@ -50,6 +50,7 @@ import {
 } from "@/components/ui/select";
 import EnviarMensagemForm from '@/components/chat/EnviarMensagemForm';
 import { useFilaEnvio } from '@/components/chat/useFilaEnvio';
+import { enviarWhatsappDireto } from '@/components/chat/envioWhatsappDireto';
 import { temPendentesGlobal } from '@/components/chat/filaEnvioStore';
 import { bolhasPendentesNaLista } from '@/components/chat/bolhaOtimista';
 import { lerHistoricoSessao, salvarHistoricoSessao } from '@/components/chat/historicoSessao';
@@ -1173,7 +1174,8 @@ export default function BatePapo() {
         }
         // A lista lateral e o painel principal devem convergir mesmo quando
         // o evento chega antes do primeiro carregamento do histórico.
-        if (msgData.conversa_id === conversaAtualId) {
+        if (msgData.conversa_id === conversaAtualId &&
+            (msgData.remetente !== 'vendedor' || queryClient.getQueryData(key) === undefined || !msgData.data_envio)) {
           queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'active' });
         }
       }
@@ -1253,31 +1255,9 @@ export default function BatePapo() {
   });
 
   const enviarMensagemMutation = useMutation({
-    mutationFn: async ({ texto, arquivo, mensagemParaResponder, finalizarAposEnvio }) => {
-      if (!texto?.trim() && !arquivo) {
-        throw new Error('Mensagem ou arquivo obrigatório');
-      }
-      // Para grupos usar o whatsapp_id (JID @g.us), para individuais usar o telefone
-      const destinatario = isGrupo(conversaSelecionada)
-        ? conversaSelecionada.whatsapp_id
-        : conversaSelecionada.cliente_telefone;
-      // NÃO passar forcar_api — o backend decide automaticamente pelo tipo_conexao da conversa
-      const resp = await base44.functions.invoke('enviarMensagemWhatsapp', {
-        conversa_id: conversaSelecionada.id,
-        mensagem_texto: texto,
-        numero_cliente: destinatario,
-        empresa_id: empresaId,
-        arquivo: arquivo,
-        finalizar_apos_envio: finalizarAposEnvio === true,
-        resposta_para_texto: mensagemParaResponder?.texto || null,
-        resposta_para_nome: mensagemParaResponder ? (mensagemParaResponder.remetente === 'vendedor' ? (mensagemParaResponder.usuario_nome || 'Você') : (conversaSelecionada?.cliente_nome || 'Cliente')) : null,
-        resposta_para_message_id: mensagemParaResponder?.whatsapp_message_id || null, resposta_para_id: mensagemParaResponder?.id || null,
-      });
-      if (!resp?.data?.success) {
-        throw new Error(resp?.data?.error || 'Erro ao enviar mensagem');
-      }
-      return resp.data;
-    },
+    mutationFn: ({ texto, arquivo, mensagemParaResponder, finalizarAposEnvio }) =>
+      enviarWhatsappDireto(base44, { conversa: conversaSelecionada, empresaId,
+        texto, arquivo, mensagemParaResponder, finalizarAposEnvio }),
     onMutate: ({ texto, arquivo, mensagemParaResponder }) => {
       // Mensagem otimista — aparece imediatamente (não aguardar cancelQueries, que pode
       // demorar se houver um fetch de polling em andamento, travando a exibição da bolha)
