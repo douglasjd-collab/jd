@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 import { criarFilaContadores } from './filaContadores';
-import { aplicarContagemServidor } from './indicadoresConversa';
+import { aplicarContagemServidor, contagemCobreResumo } from './indicadoresConversa';
 
 const assinatura = c => [c?.data_ultima_mensagem,c?.ultimo_remetente,c?.status,c?.resolucao_ligacao_ate].join('|');
 
@@ -34,7 +34,10 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
         for(const id of ids){
           if(!atuais.has(id)||!eAtual(id)) continue;
           if(versoes.get(id)!==versoesLeitura.current.get(id)||assinatura(atuais.get(id))!==assinatura(porId.get(id))){falhas.add(id);continue;}
-          if(Number.isFinite(data.nao_visualizadas[id])&&Number.isFinite(data.pendente_resposta[id])) validos.push(id);
+          if(Number.isFinite(data.nao_visualizadas[id])&&Number.isFinite(data.pendente_resposta[id])) {
+            if(!contagemCobreResumo(atuais.get(id),data.referencias?.[id])) falhas.add(id);
+            else validos.push(id);
+          }
         }
         if(validos.length) aoAtualizar(prev=>{
           let novo=prev;
@@ -50,12 +53,12 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
     });
     const atualizar=(todos=false)=>{
       const lista=listaRef.current||[], novas=[], antigas=[];
-      for(const c of lista){
+      for(const [indice,c] of lista.entries()){
         if(!c.id)continue;
         const anterior=vistos.get(c.id), atual=assinatura(c);
         if(anterior!==atual){
           vistos.set(c.id,atual);
-          if(anterior!==undefined || lista.indexOf(c)<12 || !todos) novas.push(c.id);
+          if(anterior!==undefined || indice<12) novas.push(c.id);
           else antigas.push(c.id);
         } else if(todos) antigas.push(c.id);
       }

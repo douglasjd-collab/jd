@@ -48,6 +48,7 @@ async function contarLote(db, { empresaId, conversas, usuarioId }) {
     resultado.referencias[conversa.id] = {
       data: conversa.data_ultima_mensagem, remetente: conversa.ultimo_remetente,
       ultima_cliente: ciclo.ultima_mensagem_cliente_em,
+      ultima_evento: ciclo.ultima_evento_em,
       ultima_humana: ciclo.ultima_resposta_humana_em,
       vista_ate: vistas.get(conversa.id) ? new Date(vistas.get(conversa.id)).toISOString() : null,
       resolucao_ate: ciclo.resolucao_ligacao_ate,

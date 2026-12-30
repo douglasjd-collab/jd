@@ -27,7 +27,7 @@ export function criarFilaContadores({consultar, receber, visivel, agora=Date.now
   async function executar(nome){
     const canal=canais[nome];
     if(!ativo || canal.rodando || !visivel()) return;
-    const itens=[...fila.values()].filter(x=>x.canal===nome && x.ate<=agora() && (nome==='urgente'||!emVoo.has(x.id))).slice(0,canal.limite);
+    const itens=[...fila.values()].filter(x=>x.canal===nome && x.ate<=agora() && (nome==='urgente'||!emVoo.has(x.id))).sort((a,b)=>a.tentativa-b.tentativa).slice(0,canal.limite);
     if(!itens.length){programar(nome);return;}
     canal.rodando=true;
     const rodada=++sequencia;

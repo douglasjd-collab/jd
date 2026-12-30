@@ -171,7 +171,8 @@ export async function ciclosDasConversas(db: any, empresaId: string, ids: string
         const limite = Math.max(vistas.get(id) || 0, Date.parse(estado.ultima_resposta_humana_em || '') || 0, Date.parse(cortes.get(id) || '') || 0);
         const naoVistas = mensagens.filter(m => m.remetente === 'cliente' && !m.mensagem_tecnica &&
           !['reaction','reacao'].includes(m.tipo_conteudo) && m.status !== 'erro' && Date.parse(m.data_envio) > limite).length;
-        saida.set(id, {...estado, naoVistas, resolucao_ligacao_ate: cortes.get(id) || null});
+        const ultimoEvento = mensagens.reduce((max, m) => Math.max(max, Date.parse(m.data_envio || '') || 0), 0);
+        saida.set(id, {...estado, naoVistas, ultima_evento_em: ultimoEvento ? new Date(ultimoEvento).toISOString() : null, resolucao_ligacao_ate: cortes.get(id) || null});
       }
       if (!restantes.length) break;
       if (restantes.length < grupo.length) {

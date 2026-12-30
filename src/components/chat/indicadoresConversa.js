@@ -16,6 +16,11 @@ export function aplicarRecebimento(prev, m) {
     pendentes:{...prev.pendentes,[id]:{...pend,quantidade:1,data:ultima,remetente:'cliente',ultimaRecebidaEm:ultima}}};
 }
 
+export function contagemCobreResumo(c,ref) {
+  if(!ref || c.status==='encerrada' || c.ultimo_remetente!=='cliente') return true;
+  return tempo(c.data_ultima_mensagem)<=Math.max(tempo(ref.ultima_evento),tempo(ref.ultima_cliente),tempo(ref.vista_ate),tempo(ref.ultima_humana),tempo(ref.resolucao_ate));
+}
+
 // A leitura e a última mensagem realmente encontradas pelo servidor são
 // referências separadas do resumo da lista (que pode chegar antes do histórico).
 export function aplicarContagemServidor(prev,c,v,p,ref) {
@@ -25,9 +30,9 @@ export function aplicarContagemServidor(prev,c,v,p,ref) {
   const resposta=ref?.ultima_humana || anterior.respostaConfirmadaEm;
   const resolucao=ref?.resolucao_ate || anterior.resolucaoAte;
   const corte=Math.max(tempo(vista),tempo(resposta),tempo(resolucao));
-  const ultimaEsperada=Math.max(tempo(anterior.ultimaRecebidaEm),c.ultimo_remetente==='cliente'?tempo(c.data_ultima_mensagem):0);
+  const ultimaEsperada=tempo(anterior.ultimaRecebidaEm);
   // Resultados que ainda não viram a mensagem conhecida não podem zerar o badge.
-  if (c.status!=='encerrada' && ref && ultimaEsperada>Math.max(tempo(ultima),corte)) return prev;
+  if (!contagemCobreResumo(c,ref) || (c.status!=='encerrada' && ref && ultimaEsperada>Math.max(tempo(ultima),corte))) return prev;
   const maxData=(a,b)=>tempo(a)>tempo(b)?a:b;
   return {naoVisualizadas:{...prev.naoVisualizadas,[id]:Math.max(0,v)},pendentes:{...prev.pendentes,[id]:{
     ...anterior,quantidade:Math.max(0,p),data:c.data_ultima_mensagem,remetente:c.ultimo_remetente,

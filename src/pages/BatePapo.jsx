@@ -1054,8 +1054,9 @@ export default function BatePapo() {
   // Debounce para evitar múltiplos refetches simultâneos (causa 429)
   const refetchConversasDebounced = React.useRef(null);
   const refetchConversasComDebounce = React.useCallback(() => {
-    if (refetchConversasDebounced.current) clearTimeout(refetchConversasDebounced.current);
+    if (refetchConversasDebounced.current) return;
     refetchConversasDebounced.current = setTimeout(() => {
+      refetchConversasDebounced.current = null;
       refetchConversasRef.current?.().catch(e => console.error('Erro ao refetch:', e));
     }, 3000);
   }, []);
