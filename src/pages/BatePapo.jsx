@@ -90,6 +90,7 @@ import { useContadoresNaoLidas } from '@/components/chat/useContadoresNaoLidas';
 import { useContadoresConversa } from '@/components/chat/useContadoresConversa';
 import { useLeituraVisivel } from '@/components/chat/useLeituraVisivel';
 import ContadorConversa from '@/components/chat/ContadorConversa';
+import { estadoIndicador, recebimentoValido } from '@/components/chat/indicadoresConversa';
 
 
 function classNames(...classes) {
@@ -938,7 +939,7 @@ export default function BatePapo() {
   const conversaIdsKey = conversasFonte.filter(c => c.id).map(c => [c.id, c.data_ultima_mensagem, c.ultimo_remetente, c.status, c.resolucao_ligacao_ate].join(':')).sort().join('|');
   // Cada rodada atualiza apenas as conversas retornadas pela API: resposta
   // incompleta ou lote com falha preserva o alerta em vez de zerá-lo.
-  useContadoresNaoLidas({
+  const priorizarContagem = useContadoresNaoLidas({
     empresaId, user, conversas: conversasFonte, conversaIdsKey, revisaoLeitura, crmEmFoco,
     versoesLeitura, aoAtualizar: setContadoresConversa,
   });
@@ -1117,7 +1118,7 @@ export default function BatePapo() {
     return () => { ativo = false; };
   }, [empresaId]);
   React.useEffect(() => { conversaSelecionadaIdRef.current = conversaSelecionadaId; }, [conversaSelecionadaId]);
-  React.useEffect(() => { conversasRef.current = conversasFonte; }, [conversasFonte]);
+  conversasRef.current = conversasFonte;
   React.useEffect(() => { empresaIdRef.current = empresaId; }, [empresaId]);
 
   // Subscription para updates de status de mensagens (ACKs/leitura) em tempo real
@@ -1199,10 +1200,14 @@ export default function BatePapo() {
           queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'active' });
         }
       }
-      if (msgData.remetente === 'cliente') {
-        if (resumoAtual && !recebidaAntesDaResposta) registrarRecebimento(msgData);
+      if (recebimentoValido(msgData) && resumoAtual) {
+        if (!recebidaAntesDaResposta) registrarRecebimento(msgData);
+        priorizarContagem(msgData.conversa_id);
+      } else if (msgData.remetente === 'cliente') {
+        // A listagem autorizada obtém a conversa nova antes de exibir indicadores.
         reconciliarLeitura();
       }
+      if (msgData.remetente === 'vendedor' && resumoAtual) priorizarContagem(msgData.conversa_id);
 
       // Notificação apenas para mensagens de cliente — apenas UMA VEZ por mensagem
       if (msgData?.remetente === 'cliente' && !recebidaAntesDaResposta && msgData?.status !== 'lida' && msgData?.id) {
@@ -1241,7 +1246,7 @@ export default function BatePapo() {
       }
     });
     return unsub;
-  }, [empresaId, refetchConversas, refetchMensagens, registrarRecebimento, reconciliarLeitura]);
+  }, [empresaId, refetchConversas, refetchMensagens, registrarRecebimento, reconciliarLeitura, priorizarContagem]);
 
   const criarConversaMutation = useMutation({
     mutationFn: async ({ telefone, nome }) => {
@@ -2094,11 +2099,8 @@ export default function BatePapo() {
                       // Dois estados independentes: não visualizadas no CRM (badge verde)
                       // e cliente aguardando resposta humana (relógio laranja). A seleção
                       // não apaga nada: quem apaga é a leitura gravada no CRM.
-                      // Contador ainda desconhecido não é zero: o badge verde só aparece
-                      // com quantidade comprovada, e o relógio usa a última mensagem
-                      // (cliente falou por último) como pendência comprovada.
-                      const encerrada = c.status === 'encerrada';
-                      const naoVistas = encerrada ? 0 : naoVisualizadasPorConversa[c.id];
+                      const indicador = estadoIndicador(c, naoVisualizadasPorConversa[c.id], pendentesPorConversa[c.id]);
+                      const naoVistas = indicador.quantidade;
                       const pendenteResposta = aguardaResposta(c);
                       const isSelecionada = conversaSelecionada?.id === c.id;
                       const isApiOficial = c.provider === 'whatsapp_meta'
@@ -2147,7 +2149,7 @@ export default function BatePapo() {
                               <span className="absolute bottom-0 right-0 h-4 w-4 rounded-full border-2 border-white bg-orange-500 flex items-center justify-center">
                                 <Lock className="w-2 h-2 text-white" />
                               </span>
-                            ) : naoVistas > 0 ? (
+                            ) : indicador.verde ? (
                               <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" title="Mensagem não visualizada" />
                             ) : null}
                             {/* Badge de API no topo direito do avatar */}
@@ -2212,7 +2214,7 @@ export default function BatePapo() {
                             <div className="jd-chat-bottom">
                               <span className="jd-chat-message">{ultimaMsg}</span>
                               <div className="flex items-center gap-1 flex-shrink-0" onClick={e => e.stopPropagation()}>
-                                <ContadorConversa naoVisualizadas={naoVistas} pendente={pendenteResposta} />
+                                <ContadorConversa naoVisualizadas={naoVistas} pendente={pendenteResposta} verde={indicador.verde} leituraConfirmada={indicador.leituraConfirmada} />
                                 {!encerrada && marcadasNaoLidasManual.has(c.id) && (
                                   <span title="Marcada manualmente como não lida" className="text-xs text-amber-600">●</span>
                                 )}

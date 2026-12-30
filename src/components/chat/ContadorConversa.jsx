@@ -12,7 +12,7 @@ import { Clock } from 'lucide-react';
  * Ambos ocupam a mesma altura de 20px, então o cartão não cresce em nenhum
  * dos estados.
  */
-export default function ContadorConversa({ naoVisualizadas = 0, pendente = false }) {
+export default function ContadorConversa({ naoVisualizadas, pendente = false, verde = false, leituraConfirmada = false }) {
   if (naoVisualizadas > 0) {
     return (
       <span
@@ -24,7 +24,10 @@ export default function ContadorConversa({ naoVisualizadas = 0, pendente = false
     );
   }
 
-  if (!pendente) return null;
+  if (verde) {
+    return <span className="jd-chat-badge" title="Nova mensagem recebida; atualizando a contagem" aria-label="Nova mensagem, contagem em atualização" />;
+  }
+  if (!pendente || !leituraConfirmada) return null;
 
   return (
     <span className="jd-chat-aguardando" title="Cliente aguardando resposta">
