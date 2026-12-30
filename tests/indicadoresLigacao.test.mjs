@@ -22,6 +22,8 @@ test('nota antiga exata e vinculada resolve somente a ligação; nota negativa e
   assert.equal(r.get('a').naoVistas,1);
   nota.texto='Não resolvido por ligação.';
   r=await ciclosDasConversas(db,'e',['a']);assert.equal(r.get('a').aguardando_desde,t(20));assert.equal(r.get('a').naoVistas,2);
+  nota.texto='Resolvido por ligação.'; nota.visibilidade='privada';
+  r=await ciclosDasConversas(db,'e',['a']); assert.equal(r.get('a').aguardando_desde,t(20));
 });
 test('recebimento muda só seu card e leitura conserva pendência',()=>{
   const inicial={naoVisualizadas:{b:3},pendentes:{}};

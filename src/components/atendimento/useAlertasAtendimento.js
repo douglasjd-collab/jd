@@ -2,6 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { base44 } from '@/api/base44Client';
 
 const INTERVALO_MS = 60 * 1000;
+function filtrarResolvidas(dados, cortes) {
+  if (!dados) return dados;
+  const prox = {...dados};
+  for (const tipo of ['aguardando','recentes','adiados']) {
+    const lista = dados[tipo] || [];
+    prox[tipo] = lista.filter(x => {
+      const limite = cortes.get(x.conversa_id);
+      const inicio = Date.parse(x.aguardando_desde || '');
+      return !limite || !Number.isFinite(inicio) || inicio > limite;
+    });
+    const removidos = lista.length - prox[tipo].length;
+    if (removidos) {
+      prox['total_'+tipo] = Math.max(0,(dados['total_'+tipo] || 0)-removidos);
+      if (tipo !== 'recentes') prox.total = Math.max(0,(prox.total || 0)-removidos);
+    }
+  }
+  return prox;
+}
 
 /**
  * Busca as pendências de atendimento (espera > 5 min e revisão de 1 hora).
@@ -11,6 +29,7 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
   const [dados, setDados] = useState(null);
   const [atualizando, setAtualizando] = useState(false);
   const prioridades = useRef(new Set());
+  const resolvidas = useRef(new Map());
   const emAndamento = useRef(false);
   const [nomesAtuais, setNomesAtuais] = useState({});
 
@@ -31,7 +50,7 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
     prioridades.current.clear();
     try {
       const { data } = await base44.functions.invoke('alertasAtendimento', { empresa_id: empresaId, revalidar });
-      if (data && !data.error) setDados(data);
+      if (data && !data.error) setDados(filtrarResolvidas(data,resolvidas.current));
     } catch (erro) {
       console.error('Falha ao carregar alertas de atendimento:', erro?.message);
     } finally {
@@ -42,6 +61,7 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
 
   useEffect(() => {
     if (!ativo || !empresaId) return;
+    resolvidas.current.clear();
     setAtualizando(true);
     buscar();
 
@@ -66,20 +86,11 @@ export default function useAlertasAtendimento({ empresaId, ativo }) {
     const aoResolver = e => {
       if (e.detail?.empresaId !== empresaId) return;
       const id = e.detail.conversaId;
-      if (e.detail.pendente === false) setDados(prev => {
-        if (!prev) return prev;
-        const prox = {...prev};
-        for (const tipo of ['aguardando','recentes','adiados']) {
-          const lista = prev[tipo] || [];
-          prox[tipo] = lista.filter(x => x.conversa_id !== id);
-          const removidos = lista.length - prox[tipo].length;
-          if (removidos) {
-            prox['total_'+tipo] = Math.max(0,(prev['total_'+tipo] || 0)-removidos);
-            if (tipo !== 'recentes') prox.total = Math.max(0,(prox.total || 0)-removidos);
-          }
-        }
-        return prox;
-      });
+      if (e.detail.pendente === false && e.detail.resolucao_ligacao_ate) {
+        const corte = Date.parse(e.detail.resolucao_ligacao_ate);
+        if (Number.isFinite(corte)) resolvidas.current.set(id,Math.max(corte,resolvidas.current.get(id)||0));
+        setDados(prev=>filtrarResolvidas(prev,resolvidas.current));
+      }
       mudou(id);
     };
     window.addEventListener('atendimento:ligacao-resolvida',aoResolver);

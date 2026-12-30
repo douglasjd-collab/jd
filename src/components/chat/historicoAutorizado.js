@@ -23,7 +23,8 @@ export async function carregarMensagensConversa({ user, conversaId, limite = 200
       limite,
       ...(desde ? { desde } : {}),
     });
-    return resp?.data?.mensagens || [];
+    if (!resp?.data?.success || !Array.isArray(resp.data.mensagens)) throw new Error(resp?.data?.error || 'Histórico indisponível');
+    return resp.data.mensagens;
   }
 
   const filtro = desde

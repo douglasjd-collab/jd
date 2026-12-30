@@ -155,7 +155,7 @@ export async function ciclosDasConversas(db: any, empresaId: string, ids: string
           }, '-created_date', 500);
           for (const n of notas || []) {
             const chamada = chamadas.get(n.mensagem_referencia_id);
-            if (!chamada || n.conversa_id !== chamada.conversa_id ||
+            if (!chamada || n.conversa_id !== chamada.conversa_id || n.visibilidade !== 'interna' ||
                 !/^resolvid[oa] por liga[cç][aã]o[.!]?$/i.test(String(n.texto || '').trim()) ||
                 (!Number.isFinite(Date.parse(n.created_date || '')) || Date.parse(n.created_date) < Date.parse(chamada.data_envio))) continue;
             if (Date.parse(chamada.data_envio) > (Date.parse(cortes.get(chamada.conversa_id) || '') || 0)) cortes.set(chamada.conversa_id, chamada.data_envio);
