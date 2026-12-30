@@ -2100,6 +2100,7 @@ export default function BatePapo() {
                       // Dois estados independentes: não visualizadas no CRM (badge verde)
                       // e cliente aguardando resposta humana (relógio laranja). A seleção
                       // não apaga nada: quem apaga é a leitura gravada no CRM.
+                      const encerrada = c.status === 'encerrada';
                       const indicador = estadoIndicador(c, naoVisualizadasPorConversa[c.id], pendentesPorConversa[c.id]);
                       const naoVistas = indicador.quantidade;
                       const pendenteResposta = aguardaResposta(c);
