@@ -179,7 +179,7 @@ export function useFilaEnvio({ aoConfirmarEnvio } = {}) {
 
   const cancelar = useCallback((tempId) => {
     const envio = fila.getEnvio(tempId);
-    if (!envio || envio.estado === 'enviando') return;
+    if (!envio || !['preparando','carregando','na_fila','falhou'].includes(envio.estado)) return;
     enviosEmCurso.get(tempId)?.abort();
     fila.cancelar(tempId);
     removerEnvioCache(queryClient, envio.conversaId, tempId);
@@ -236,11 +236,9 @@ async function rodarPipeline(tempId, queryClient, ctrl, aoConfirmarEnvioRef) {
     const realId = resp.data.message_id || null;
     const whatsappId = resp.data.whatsapp_id || null;
 
-    if (resp.data.arquivo_url) {
-      fila.patch(tempId, { arquivo: {
-        ...envio0.arquivo,
-        url: resp.data.arquivo_url,
-      } });
+    if (envio0.arquivo) {
+      const { file, base64, ...metadados } = envio0.arquivo;
+      fila.patch(tempId, { arquivo: { ...metadados, url: resp.data.arquivo_url || null } });
     }
     // Stage 3: enviada — substitui o tempId pelo ID real no cache
     fila.setEnviada(tempId, realId, whatsappId, 'enviada');
@@ -278,6 +276,7 @@ async function rodarPipeline(tempId, queryClient, ctrl, aoConfirmarEnvioRef) {
     // Envio confirmado: a conversa saiu de "aguardando resposta" de verdade.
     aoConfirmarEnvioRef?.current?.({ conversaId: envio0.conversaId, dataResposta });
   } catch (err) {
+    if (['enviada','entregue','lida'].includes(fila.getEnvio(tempId)?.estado)) return;
     if (err?.message === 'Envio cancelado' || ctrl.signal.aborted) {
       fila.cancelar(tempId); // garante estado
       removerEnvioCache(queryClient, envio0.conversaId, tempId);

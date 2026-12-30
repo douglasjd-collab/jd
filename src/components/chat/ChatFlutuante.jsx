@@ -114,7 +114,8 @@ export default function ChatFlutuante({ empresaId, user, captureTargetRef, captu
     enabled: !!conversaId,
     queryFn: async () => {
       const msgs = await carregarMensagensConversa({ user, conversaId, limite: 200 });
-      return [...msgs].reverse();
+      const pendentes = (queryClient.getQueryData(['mensagens-flutuante', conversaId]) || []).filter(m => m.id?.startsWith('temp_') && !msgs.some(real => real.whatsapp_message_id && real.whatsapp_message_id === m.whatsapp_message_id));
+      return mesclarHistoricoMensagens(pendentes, msgs);
     },
     staleTime: 0,
   });
@@ -135,12 +136,14 @@ export default function ChatFlutuante({ empresaId, user, captureTargetRef, captu
   useEffect(() => {
     if (!conversaId) return;
     const unsub = base44.entities.MensagemWhatsapp.subscribe((event) => {
-      if (event.type !== 'create') return;
-      const m = event.data;
-      if (m?.conversa_id !== conversaId) return;
+      if (!['create','update'].includes(event.type)) return;
+      const m = { ...event.data, id: event.data?.id || event.id };
+      if (!m.id || (m.conversa_id && m.conversa_id !== conversaId)) return;
       queryClient.setQueryData(['mensagens-flutuante', conversaId], (old = []) => {
-        if (old.some(x => x.id === m.id)) return old;
-        return mesclarHistoricoMensagens(old, [m]);
+        const atual = old.find(x => x.id === m.id);
+        if (event.type === 'update' && !atual) return old;
+        if (event.type === 'create' && m.conversa_id !== conversaId) return old;
+        return mesclarHistoricoMensagens(old, [{ ...atual, ...m }]);
       });
       setTimeout(() => scrollRef.current?.scrollToBottom?.(), 50);
     });
