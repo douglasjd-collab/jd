@@ -1203,7 +1203,7 @@ export default function BatePapo() {
       }
       if (recebimentoValido(msgData) && resumoAtual) {
         if (!recebidaAntesDaResposta) registrarRecebimento(msgData);
-        priorizarContagem(msgData.conversa_id);
+        priorizarContagem(msgData.conversa_id, msgData.data_envio);
       } else if (msgData.remetente === 'cliente') {
         // A listagem autorizada obtém a conversa nova antes de exibir indicadores.
         reconciliarLeitura();

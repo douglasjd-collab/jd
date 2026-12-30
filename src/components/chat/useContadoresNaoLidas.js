@@ -10,13 +10,13 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
     [empresaId,user?.id,user?.colaborador_id,user?.perfil,user?.whatsapp_permissoes_json,user?.data?.whatsapp_permissoes_json]);
   const listaRef = useRef(conversas); listaRef.current = conversas;
   const controlador = useRef(null);
-  const priorizar=useCallback(id=>{if(id) controlador.current?.priorizar([id]);},[]);
+  const priorizar=useCallback((id,recebidaEm)=>{if(id) controlador.current?.priorizar([id],recebidaEm);},[]);
 
   useEffect(()=>{
     if (!escopo) return;
     aoAtualizar({naoVisualizadas:{},pendentes:{}});
     let ativo=true;
-    const vistos=new Map();
+    const vistos=new Map(), recebimentos=new Map();
     const listaPorId=()=>new Map((listaRef.current||[]).map(c=>[c.id,c]));
     const fila=criarFilaContadores({
       visivel:()=>document.visibilityState!=='hidden',
@@ -35,7 +35,10 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
           if(!atuais.has(id)||!eAtual(id)) continue;
           if(versoes.get(id)!==versoesLeitura.current.get(id)||assinatura(atuais.get(id))!==assinatura(porId.get(id))){falhas.add(id);continue;}
           if(Number.isFinite(data.nao_visualizadas[id])&&Number.isFinite(data.pendente_resposta[id])) {
-            if(!contagemCobreResumo(atuais.get(id),data.referencias?.[id])) falhas.add(id);
+            const ref=data.referencias?.[id];
+            const t=v=>Date.parse(v||'')||0;
+            const recebeuDepois=ref && t(recebimentos.get(id))>Math.max(t(ref.ultima_cliente),t(ref.vista_ate),t(ref.ultima_humana),t(ref.resolucao_ate));
+            if(!contagemCobreResumo(atuais.get(id),ref) || (atuais.get(id).status!=='encerrada' && recebeuDepois)) falhas.add(id);
             else validos.push(id);
           }
         }
@@ -64,7 +67,11 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
       }
       fila.adicionar(novas,true);fila.adicionar(antigas);
     };
-    controlador.current={atualizar,priorizar:ids=>fila.adicionar(ids.filter(id=>listaPorId().has(id)),true)};
+    controlador.current={atualizar,priorizar:(ids,recebidaEm)=>{
+      const lista=listaPorId(), permitidos=ids.filter(id=>lista.has(id));
+      for(const id of permitidos) if(recebidaEm && Date.parse(recebidaEm)>(Date.parse(recebimentos.get(id)||'')||0)) recebimentos.set(id,recebidaEm);
+      fila.adicionar(permitidos,true);
+    }};
     atualizar(true);
     const intervalo=setInterval(()=>atualizar(true),60000);
     const voltar=()=>{if(document.visibilityState==='visible'){fila.retomar();atualizar(true);}};
