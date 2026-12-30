@@ -408,7 +408,15 @@ export default function BatePapo() {
     timerLeituraRef.current = setTimeout(() => setRevisaoLeitura(v => v + 1), 1000);
   }, []);
   useEffect(() => () => clearTimeout(timerLeituraRef.current), []);
-  const { setContadoresConversa, naoVisualizadasPorConversa, pendentesPorConversa, versoesLeitura, aplicarLeituraConfirmada, registrarRespostaConfirmada } = useContadoresConversa(conversaSelecionadaId);
+  const { setContadoresConversa, naoVisualizadasPorConversa, pendentesPorConversa, versoesLeitura, aplicarLeituraConfirmada, registrarRespostaConfirmada, registrarRecebimento, registrarResolucaoLigacao } = useContadoresConversa();
+  useEffect(()=>{
+    const aoResolver = e => {
+      if(e.detail?.empresaId !== empresaId) return;
+      registrarResolucaoLigacao(e.detail); reconciliarLeitura();
+    };
+    window.addEventListener('atendimento:ligacao-resolvida',aoResolver);
+    return ()=>window.removeEventListener('atendimento:ligacao-resolvida',aoResolver);
+  },[empresaId,registrarResolucaoLigacao,reconciliarLeitura]);
   const [marcadasNaoLidasManual, setMarcadasNaoLidasManual] = useState(new Set()); // IDs marcadas manualmente como não lido
   const [gruposBloqueadosOpen, setGruposBloqueadosOpen] = useState(false);
   const [tagsModalOpen, setTagsModalOpen] = useState(false);
@@ -808,7 +816,7 @@ export default function BatePapo() {
     : conversas;
 
   const escopoHistorico = empresaId && user?.id ? JSON.stringify([empresaId, user.id, user.colaborador_id || '']) : null;
-  const { data: mensagensCache = [], isFetchedAfterMount: historicoSincronizado, isLoading: loadingMensagens, refetch: refetchMensagens } = useQuery({
+  const { data: mensagensCache = [], isFetchedAfterMount: historicoSincronizado, isLoading: loadingMensagens, isFetching: buscandoMensagens, isError: erroHistorico, refetch: refetchMensagens } = useQuery({
     queryKey: ['mensagens-whatsapp', conversaSelecionadaId],
     initialData: () => lerHistoricoSessao(escopoHistorico, conversaSelecionadaId),
     initialDataUpdatedAt: 0,
@@ -845,6 +853,28 @@ export default function BatePapo() {
   });
 
   const mensagens = React.useMemo(() => mesclarHistoricoMensagens([], mensagensCache), [mensagensCache]);
+  const recentesHistorico = conversas.slice(0,4).map(c=>c.id).join('|');
+  useEffect(()=>{
+    if(!escopoHistorico || !user?.id || !recentesHistorico) return;
+    let cancelado=false;
+    const timer=setTimeout(async()=>{
+      for (const id of recentesHistorico.split('|')) {
+        if(cancelado || document.visibilityState==='hidden') break;
+        if(!id || id===conversaSelecionadaId || queryClient.getQueryData(['mensagens-whatsapp',id])?.length ||
+            queryClient.isFetching({queryKey:['mensagens-whatsapp',id],exact:true})) continue;
+        const salvo=lerHistoricoSessao(escopoHistorico,id);
+        if(salvo?.length) { queryClient.setQueryData(['mensagens-whatsapp',id],salvo,{updatedAt:0}); continue; }
+        await queryClient.prefetchQuery({queryKey:['mensagens-whatsapp',id],staleTime:15000,queryFn:async()=>{
+          const msgs=await carregarMensagensConversa({user,conversaId:id,limite:100});
+          const lista=mesclarHistoricoMensagens([],msgs);
+          salvarHistoricoSessao(escopoHistorico,id,lista);
+          return lista;
+        }});
+      }
+    },1600);
+    return ()=>{cancelado=true;clearTimeout(timer);};
+  },[recentesHistorico,escopoHistorico,conversaSelecionadaId,user?.id,queryClient]);
+
 
   // Reconciliar entrega e leitura enquanto houver saída sem confirmação de leitura.
   // Somente recibos reais do provedor avançam o status.
@@ -905,11 +935,11 @@ export default function BatePapo() {
     if (conversaSelecionadaId) refetchMensagens();
   }, [limiteMensagens]);
 
-  const conversaIdsKey = useMemo(() => conversas.filter(c => c.id).map(c => [c.id, c.data_ultima_mensagem, c.ultimo_remetente].join(':')).sort().join('|'), [conversas]);
+  const conversaIdsKey = conversasFonte.filter(c => c.id).map(c => [c.id, c.data_ultima_mensagem, c.ultimo_remetente, c.status, c.resolucao_ligacao_ate].join(':')).sort().join('|');
   // Cada rodada atualiza apenas as conversas retornadas pela API: resposta
   // incompleta ou lote com falha preserva o alerta em vez de zerá-lo.
   useContadoresNaoLidas({
-    empresaId, user, conversas, conversaIdsKey, revisaoLeitura, crmEmFoco,
+    empresaId, user, conversas: conversasFonte, conversaIdsKey, revisaoLeitura, crmEmFoco,
     versoesLeitura, aoAtualizar: setContadoresConversa,
   });
 
@@ -1167,7 +1197,10 @@ export default function BatePapo() {
           queryClient.invalidateQueries({ queryKey: key, exact: true, refetchType: 'active' });
         }
       }
-      if (msgData.remetente === 'cliente') reconciliarLeitura();
+      if (msgData.remetente === 'cliente') {
+        if (resumoAtual && !recebidaAntesDaResposta) registrarRecebimento(msgData);
+        reconciliarLeitura();
+      }
 
       // Notificação apenas para mensagens de cliente — apenas UMA VEZ por mensagem
       if (msgData?.remetente === 'cliente' && !recebidaAntesDaResposta && msgData?.status !== 'lida' && msgData?.id) {
@@ -1643,10 +1676,12 @@ export default function BatePapo() {
   const conversasValidas = conversas.filter(c => conversaDisponivel(c) && !isGrupo(c));
   const aguardaResposta = c => {
     if (c.status !== 'ativa') return false;
+    if (c.resolucao_ligacao_ate && dataHistorico(c.data_ultima_mensagem) <= dataHistorico(c.resolucao_ligacao_ate)) return false;
 
     if (c.ultimo_remetente === 'vendedor' && c.respostaConfirmadaEm &&
         c.respostaConfirmadaEm === c.data_ultima_mensagem) return false;
     const pendencia = pendentesPorConversa[c.id];
+    if (pendencia?.resolucaoAte && dataHistorico(c.data_ultima_mensagem) <= dataHistorico(pendencia.resolucaoAte)) return false;
     if (pendencia?.respostaConfirmadaEm && dataHistorico(c.data_ultima_mensagem) <= dataHistorico(pendencia.respostaConfirmadaEm)) return false;
     if (pendencia && pendencia.data === c.data_ultima_mensagem && pendencia.remetente === c.ultimo_remetente) return pendencia.quantidade > 0;
     return c.ultimo_remetente === 'cliente';
@@ -2374,13 +2409,18 @@ export default function BatePapo() {
                       backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200' opacity='0.18'%3E%3Cg fill='none' stroke='%23a0896a' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3C!-- envelope --%3E%3Crect x='8' y='12' width='20' height='14' rx='2'/%3E%3Cpath d='M8 14l10 8 10-8'/%3E%3C!-- chat bubble --%3E%3Crect x='45' y='8' width='22' height='15' rx='4'/%3E%3Cpath d='M50 23v5l5-5'/%3E%3C!-- heart --%3E%3Cpath d='M90 14c0-3 4-6 7-3s7 0 7 3c0 4-7 9-7 9s-7-5-7-9z'/%3E%3C!-- smiley --%3E%3Ccircle cx='140' cy='16' r='8'/%3E%3Ccircle cx='137' cy='14' r='1' fill='%23a0896a'/%3E%3Ccircle cx='143' cy='14' r='1' fill='%23a0896a'/%3E%3Cpath d='M137 18q3 3 6 0'/%3E%3C!-- star --%3E%3Cpolygon points='175,8 177,14 183,14 178,18 180,24 175,20 170,24 172,18 167,14 173,14'/%3E%3C!-- check --%3E%3Cpath d='M12 65l5 5 10-10'/%3E%3C!-- phone --%3E%3Crect x='50' y='52' width='14' height='22' rx='3'/%3E%3Cpath d='M55 70h4'/%3E%3C!-- camera --%3E%3Crect x='88' y='55' width='24' height='18' rx='3'/%3E%3Ccircle cx='100' cy='64' r='5'/%3E%3Cpath d='M96 55l2-4h4l2 4'/%3E%3C!-- bell --%3E%3Cpath d='M140 52c0-3 2-5 5-5s5 2 5 5v8h-10z'/%3E%3Cpath d='M138 60h14'/%3E%3Ccircle cx='145' cy='63' r='2'/%3E%3C!-- map pin --%3E%3Ccircle cx='175' cy='58' r='5'/%3E%3Cpath d='M175 63v10'/%3E%3C!-- envelope 2 --%3E%3Crect x='8' y='110' width='20' height='14' rx='2'/%3E%3Cpath d='M8 112l10 8 10-8'/%3E%3C!-- chat 2 --%3E%3Crect x='45' y='106' width='22' height='15' rx='4'/%3E%3Cpath d='M50 121v5l5-5'/%3E%3C!-- paper plane --%3E%3Cpath d='M90 108l30 10-18 5-5 15z'/%3E%3Cpath d='M102 123l8-5'/%3E%3C!-- smiley 2 --%3E%3Ccircle cx='140' cy='114' r='8'/%3E%3Ccircle cx='137' cy='112' r='1' fill='%23a0896a'/%3E%3Ccircle cx='143' cy='112' r='1' fill='%23a0896a'/%3E%3Cpath d='M137 116q3 3 6 0'/%3E%3C!-- lock --%3E%3Crect x='170' y='112' width='14' height='11' rx='2'/%3E%3Cpath d='M173 112v-3a4 4 0 018 0v3'/%3E%3Ccircle cx='177' cy='117' r='1.5' fill='%23a0896a'/%3E%3C!-- check 2 --%3E%3Cpath d='M12 163l5 5 10-10'/%3E%3C!-- envelope 3 --%3E%3Crect x='48' y='158' width='20' height='14' rx='2'/%3E%3Cpath d='M48 160l10 8 10-8'/%3E%3C!-- heart 2 --%3E%3Cpath d='M94 162c0-3 4-6 7-3s7 0 7 3c0 4-7 9-7 9s-7-5-7-9z'/%3E%3C!-- star 2 --%3E%3Cpolygon points='140,158 142,164 148,164 143,168 145,174 140,170 135,174 137,168 132,164 138,164'/%3E%3C!-- phone 2 --%3E%3Crect x='170' y='158' width='14' height='22' rx='3'/%3E%3Cpath d='M175 176h4'/%3E%3C/g%3E%3C/svg%3E")`,
                       backgroundSize: '200px 200px',
                     }}>
-                      {loadingMensagens && mensagensComNotas.length === 0 ? (
+                      {(loadingMensagens || buscandoMensagens || (!historicoSincronizado && !erroHistorico)) && mensagensComNotas.length === 0 ? (
                         <div className="flex items-center justify-center h-full">
                           <div className="text-center">
                             <Loader2 className="w-8 h-8 animate-spin text-blue-500 mx-auto mb-2" />
                             <p className="text-sm text-slate-500">Carregando mensagens...</p>
                           </div>
                         </div>
+                      ) : erroHistorico && mensagensComNotas.length === 0 ? (
+                        <div className="flex items-center justify-center h-full"><div className="text-center text-sm text-slate-600">
+                          Não foi possível carregar o histórico.
+                          <Button variant="outline" className="block mx-auto mt-3" onClick={()=>refetchMensagens()}>Tentar novamente</Button>
+                        </div></div>
                       ) : mensagensComNotas.length === 0 ? (
                         <div className="flex items-center justify-center h-full text-slate-400">
                           <div className="text-center">
