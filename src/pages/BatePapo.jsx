@@ -26,21 +26,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
-  Search, Plus, MoreVertical, PhoneCall, PhoneOff, Tag, ArrowRightLeft,
-  BellOff, Pin, Check, Clock, Loader2, MessageCircle, AlignJustify,
-  X, Trash2, RefreshCw, Contact, Pencil, Lock, Unlock, TrendingUp, BarChart2,
+  Search, Plus, MoreVertical, Tag, Loader2, MessageCircle, Trash2, Lock, TrendingUp, BarChart2,
   User, ClipboardList, Phone, Users, ChevronDown,
 } from "lucide-react";
-import { format, isToday, isYesterday, isSameDay } from 'date-fns';
+import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+
+
 import {
   Select,
   SelectContent,
@@ -48,7 +40,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import EnviarMensagemForm from '@/components/chat/EnviarMensagemForm';
 import { useFilaEnvio } from '@/components/chat/useFilaEnvio';
 import { enviarWhatsappDireto } from '@/components/chat/envioWhatsappDireto';
 import { temPendentesGlobal } from '@/components/chat/filaEnvioStore';
@@ -62,8 +53,6 @@ import ConversaCardSwipe from '@/components/chat/ConversaCardSwipe';
 import GruposBloqueadosDialog from '@/components/chat/GruposBloqueadosDialog';
 import SalvarContatoCrmDialog from '@/components/chat/SalvarContatoCrmDialog';
 import { toast } from 'sonner';
-import MensagemItem from '@/components/chat/MensagemItem';
-import GrupoImagens from '@/components/chat/GrupoImagens';
 import ListaMensagens from '@/components/chat/ListaMensagens';
 import NovaConversaModal from '@/components/chat/NovaConversaModal';
 import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
@@ -78,10 +67,9 @@ import TagsGerenciamentoModal from '@/components/chat/TagsGerenciamentoModal';
 import FunilSelectionModal from '@/components/chat/FunilSelectionModal';
 import AcompanhamentoConversa from '@/components/chat/AcompanhamentoConversa';
 import { useOportunidadesConversa } from '@/hooks/useOportunidadesConversa';
-import FunilInfoPanel from '@/components/chat/FunilInfoPanel';
 import PainelInfoLead from '@/components/chat/PainelInfoLead';
 import useAtualizacaoFichaLead from '@/components/chat/useAtualizacaoFichaLead';
-import BatePapoMenu from '@/components/chat/BatePapoMenu'; import PermissoesWhatsappModal from '@/components/chat/PermissoesWhatsappModal'; import { carregarMensagensConversa, usuarioRestritoWhatsapp } from '@/components/chat/historicoAutorizado';
+import BatePapoMenu from '@/components/chat/BatePapoMenu'; import PermissoesWhatsappModal from '@/components/chat/PermissoesWhatsappModal'; import { carregarMensagensConversa } from '@/components/chat/historicoAutorizado';
 import AgendarMensagemModal from '@/components/chat/AgendarMensagemModal';
 import MensagensAgendadasModal from '@/components/chat/MensagensAgendadasModal';
 import AgendarReuniaoModal from '@/components/chat/AgendarReuniaoModal';
@@ -1320,7 +1308,7 @@ export default function BatePapo() {
       queryClient.refetchQueries({ queryKey: ['mensagens-whatsapp', conversaSelecionadaId], type: 'active' });
 
       // 4. Após 3s, forçar busca de status atualizado na Evolution (ACK pode demorar)
-      setTimeout(() => {
+      if (data?.provider !== 'dapi') setTimeout(() => {
         base44.functions.invoke('forcarStatusMensagensRecentes', {
           conversa_id: conversaSelecionadaId,
           empresa_id: empresaId

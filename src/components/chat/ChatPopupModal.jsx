@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 import { carregarMensagensConversa } from '@/components/chat/historicoAutorizado';
 import { conexoesAutorizadas, conexaoDapiPadrao, dadosCanalDaConexao } from '@/components/chat/escolherConexaoWhatsapp';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Loader2, X, MoreVertical, Phone } from 'lucide-react';
+import { Loader2, X, Phone } from 'lucide-react';
 import MensagemItem from '@/components/chat/MensagemItem';
 import { filtrarMensagensVisiveis } from '@/components/chat/mensagensVisiveis';
 import EnviarMensagemForm from '@/components/chat/EnviarMensagemForm';

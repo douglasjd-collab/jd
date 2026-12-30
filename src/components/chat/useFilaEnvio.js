@@ -1,18 +1,6 @@
-// Hook que orquestra a fila de envio assíncrono do Bate-Papo.
-//
-// - Adiciona cada envio (texto ou mídia) na lista de mensagens imediatamente
-//   com um tempId único e fila_envio_estado = 'preparando'. O atendente pode
-//   continuar digitando e enviando outras mensagens na mesma conversa.
-// - Processa cada item em background:
-//     preparando → carregando (ler arquivo p/ base64, progresso real do FileReader)
-//     → na_fila → enviando (invoke 'enviarMensagemWhatsapp') → enviada|falhou
-// - Em sucesso, substitui o tempId pelo ID real retornado pelo backend, sem
-//   recarregar a lista inteira (atualiza só aquele item no cache).
-// - Falhas: estado 'falhou', com motivo, botões de tentar novamente / cancelar.
-// - Idempotência: tempId único por item, nunca reusado. Não há isSending global.
-//
-// Não altera o backend (enviarMensagemWhatsapp já atende texto e mídia).
-
+// Estado local por mensagem: insere a bolha e inicia o transporte imediatamente.
+// Sem observador global, fila de espera ou repetição automática; a preparação
+// é necessária apenas para mídia. O backend continua sendo a fonte da confirmação.
 import { useCallback, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -230,9 +218,6 @@ async function rodarPipeline(tempId, queryClient, ctrl, aoConfirmarEnvioRef) {
       texto: envio0.texto, arquivo: envio0.arquivo, mensagemParaResponder: envio0.mensagemParaResponder,
     }, { signal: ctrl.signal, aoPreparar: () => etapa('carregando'), aoEnviar: () => etapa('enviando') });
     const resp = { data };
-    window.dispatchEvent(new CustomEvent('atendimento:resposta-confirmada', {
-      detail: { empresaId: envio0.empresaId, conversaId: envio0.conversaId }
-    }));
     const realId = resp.data.message_id || null;
     const whatsappId = resp.data.whatsapp_id || null;
 
@@ -275,6 +260,9 @@ async function rodarPipeline(tempId, queryClient, ctrl, aoConfirmarEnvioRef) {
 
     // Envio confirmado: a conversa saiu de "aguardando resposta" de verdade.
     aoConfirmarEnvioRef?.current?.({ conversaId: envio0.conversaId, dataResposta });
+    window.dispatchEvent(new CustomEvent('atendimento:resposta-confirmada', {
+      detail: { empresaId: envio0.empresaId, conversaId: envio0.conversaId }
+    }));
   } catch (err) {
     if (['enviada','entregue','lida'].includes(fila.getEnvio(tempId)?.estado)) return;
     if (err?.message === 'Envio cancelado' || ctrl.signal.aborted) {
