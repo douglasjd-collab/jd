@@ -192,6 +192,7 @@ Deno.serve(async (req) => {
         data_ultima_mensagem: conversa.data_ultima_mensagem || new Date().toISOString(),
         status: conversa.status || 'ativa',
         ultimo_remetente: conversa.ultimo_remetente || null,
+        resolucao_ligacao_ate: conversa.resolucao_ligacao_ate || null,
         responsavel_id: conversa.responsavel_id || null,
         responsavel_nome: conversa.responsavel_nome || null,
         responsavel_user_id: conversa.responsavel_user_id || null,

@@ -2,6 +2,15 @@
   "name": "ConversaWhatsapp",
   "type": "object",
   "properties": {
+    "resolucao_ligacao_ate": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Último evento de ligação cuja pendência foi resolvida explicitamente pelo atendente."
+    },
+    "resolucao_ligacao_nota_id": {
+      "type": "string",
+      "description": "Nota interna vinculada à resolução por ligação."
+    },
     "ia_sessao_id": {
       "type": "string"
     },

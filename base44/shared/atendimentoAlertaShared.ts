@@ -79,7 +79,11 @@ export interface EstadoAtendimento {
  * Calcula o estado do relógio a partir das mensagens da conversa.
  * Recebe as mensagens já ordenadas da mais nova para a mais antiga.
  */
-export function calcularEstadoAtendimento(mensagens: any[]): EstadoAtendimento {
+export function ehChamadaRecebida(msg: any): boolean {
+  return msg?.remetente === 'cliente' && normalizar(msg.texto).replace(/^📞\s*/, '') === 'chamada de voz recebida';
+}
+
+export function calcularEstadoAtendimento(mensagens: any[], resolucaoLigacaoAte: string | null = null): EstadoAtendimento {
   const validas = mensagens.filter(m => m && m.data_envio && !m.mensagem_tecnica &&
     !['reaction', 'reacao'].includes(m.tipo_conteudo) && m.status !== 'erro');
   let ultimaHumana = 0;
@@ -89,20 +93,22 @@ export function calcularEstadoAtendimento(mensagens: any[]): EstadoAtendimento {
     if (t > ultimaHumana) ultimaHumana = t;
   }
 
+  const resolucao = Date.parse(resolucaoLigacaoAte || "") || 0;
+  const corte = Math.max(ultimaHumana, resolucao);
   let primeiraPendente = 0;
   let ultimaCliente = 0;
   for (const m of validas) {
     if (m.remetente !== 'cliente') continue;
     const t = new Date(m.data_envio).getTime();
     if (t > ultimaCliente) ultimaCliente = t;
-    if (t > ultimaHumana && (primeiraPendente === 0 || t < primeiraPendente)) primeiraPendente = t;
+    if (t > corte && (primeiraPendente === 0 || t < primeiraPendente)) primeiraPendente = t;
   }
 
   const iso = (t: number) => (t > 0 ? new Date(t).toISOString() : null);
   return {
     aguardando_desde: iso(primeiraPendente),
     // Sem pendência do cliente, o atendimento em curso começou na última resposta humana.
-    atendimento_iniciado_em: primeiraPendente ? null : iso(ultimaHumana),
+    atendimento_iniciado_em: primeiraPendente || resolucao >= ultimaHumana ? null : iso(ultimaHumana),
     ultima_mensagem_cliente_em: iso(ultimaCliente),
     ultima_resposta_humana_em: iso(ultimaHumana),
   };
@@ -110,8 +116,10 @@ export function calcularEstadoAtendimento(mensagens: any[]): EstadoAtendimento {
 
 // Históricos ordenados por envio. Depois da primeira resposta humana todos
 // os eventos anteriores estão resolvidos. A paginação também cobre conversas antigas.
-export async function ciclosDasConversas(db: any, empresaId: string, ids: string[], vistas = new Map()) {
+export async function ciclosDasConversas(db: any, empresaId: string, ids: string[], vistas = new Map(), resolucoes = new Map()) {
   const saida = new Map();
+  const notasConsultadas = new Set();
+  const cortes = new Map(resolucoes);
   const campos = ['id','conversa_id','whatsapp_message_id','data_envio','remetente','status','tipo_conteudo','usuario_nome','mensagem_tecnica','texto'];
   async function carregar(grupo: string[], inicio = 0, historicos = new Map()) {
     let skip = inicio;
@@ -125,15 +133,43 @@ export async function ciclosDasConversas(db: any, empresaId: string, ids: string
         const anterior = lista.get(chave);
         if (!anterior || mensagemHumanaEnviada(m)) lista.set(chave, m);
       }
+      // Notas antigas explicitamente vinculadas a uma chamada e com o texto
+      // inequívoco "Resolvido por ligação" são reconhecidas sem migrar/apagar dados.
+      // Uma anotação genérica, negativa, privada ou sem referência nunca resolve.
+      const chamadas = new Map();
+      for (const id of grupo) {
+        for (const m of (historicos.get(id)?.values() || [])) {
+          if (ehChamadaRecebida(m) && !notasConsultadas.has(m.id) &&
+              Date.parse(m.data_envio) > (Date.parse(cortes.get(id) || '') || 0)) chamadas.set(m.id, m);
+        }
+      }
+      if (chamadas.size && db.NotaConversa) {
+        const refs = [...chamadas.keys()];
+        for (let i = 0; i < refs.length; i += 100) {
+          const lote = refs.slice(i, i + 100);
+          const notas = await db.NotaConversa.filter({
+            empresa_id: empresaId, conversa_id: {$in: grupo}, visibilidade: 'interna',
+            mensagem_referencia_id: {$in: lote},
+          }, '-created_date', 500);
+          for (const n of notas || []) {
+            const chamada = chamadas.get(n.mensagem_referencia_id);
+            if (!chamada || n.conversa_id !== chamada.conversa_id ||
+                !/^resolvid[oa] por liga[cç][aã]o[.!]?$/i.test(String(n.texto || '').trim()) ||
+                Date.parse(n.created_date || '') < Date.parse(chamada.data_envio)) continue;
+            if (Date.parse(chamada.data_envio) > (Date.parse(cortes.get(chamada.conversa_id) || '') || 0)) cortes.set(chamada.conversa_id, chamada.data_envio);
+          }
+          lote.forEach(id => notasConsultadas.add(id));
+        }
+      }
       const restantes = [];
       for (const id of grupo) {
         const mensagens = Array.from(historicos.get(id)?.values() || []) as any[];
-        const estado = calcularEstadoAtendimento(mensagens);
-        if (rows.length === 500 && !estado.ultima_resposta_humana_em) { restantes.push(id); continue; }
-        const limite = Math.max(vistas.get(id) || 0, Date.parse(estado.ultima_resposta_humana_em || '') || 0);
+        const estado = calcularEstadoAtendimento(mensagens, cortes.get(id));
+        if (rows.length === 500 && !estado.ultima_resposta_humana_em && (!cortes.get(id) || Date.parse(rows.at(-1)?.data_envio || '') > Date.parse(cortes.get(id)))) { restantes.push(id); continue; }
+        const limite = Math.max(vistas.get(id) || 0, Date.parse(estado.ultima_resposta_humana_em || '') || 0, Date.parse(cortes.get(id) || '') || 0);
         const naoVistas = mensagens.filter(m => m.remetente === 'cliente' && !m.mensagem_tecnica &&
           !['reaction','reacao'].includes(m.tipo_conteudo) && m.status !== 'erro' && Date.parse(m.data_envio) > limite).length;
-        saida.set(id, {...estado, naoVistas});
+        saida.set(id, {...estado, naoVistas, resolucao_ligacao_ate: cortes.get(id) || null});
       }
       if (!restantes.length) break;
       if (restantes.length < grupo.length) {
@@ -244,7 +280,7 @@ export function avaliarHorario(config: ConfigHorario | null): AvaliacaoHorario {
 
 // ── Persistência do relógio ───────────────────────────────────────────────
 export function marcadorConversa(conversa: any): string {
-  return `ciclo2|${conversa?.ultimo_remetente || ''}|${conversa?.data_ultima_mensagem || ''}|${conversa?.status || ''}`;
+  return `${conversa?.resolucao_ligacao_ate || normalizar(conversa?.ultima_mensagem).includes('chamada de voz recebida') ? 'ciclo3' : 'ciclo2'}|${conversa?.ultimo_remetente || ''}|${conversa?.data_ultima_mensagem || ''}|${conversa?.status || ''}${conversa?.resolucao_ligacao_ate ? '|' + conversa.resolucao_ligacao_ate : ''}`;
 }
 
 /**
@@ -265,7 +301,7 @@ export async function sincronizarAlertaAtendimento({
     return null;
   }
 
-  const ciclos = await ciclosDasConversas(db, conversa.empresa_id, [conversa.id]);
+  const ciclos = await ciclosDasConversas(db, conversa.empresa_id, [conversa.id], new Map(), new Map([[conversa.id, conversa.resolucao_ligacao_ate]]));
   const estado = ciclos.get(conversa.id);
 
   const marcador = marcadorConversa(conversa);

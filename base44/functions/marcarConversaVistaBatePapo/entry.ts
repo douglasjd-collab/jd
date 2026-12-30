@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
     // Contador autoritativo da conversa alvo (mesma regra da contagem em lote).
     let naoVisualizadas;
     try {
-      const ciclos = await ciclosDasConversas(db, empresaId, [conversa_id], new Map([[conversa_id, tempo(vistaAte)]]));
+      const ciclos = await ciclosDasConversas(db, empresaId, [conversa_id], new Map([[conversa_id, tempo(vistaAte)]]), new Map([[conversa_id, autorizado.conversa.resolucao_ligacao_ate]]));
       naoVisualizadas = ciclos.get(conversa_id).naoVistas;
     } catch (_) {
       // Sem contagem confiável o cliente preserva o valor anterior.

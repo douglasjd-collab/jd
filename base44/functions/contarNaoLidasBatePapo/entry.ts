@@ -39,7 +39,7 @@ async function contarLote(db, { empresaId, conversas, usuarioId }) {
   }
 
 
-  const ciclos = await ciclosDasConversas(db, empresaId, ids, vistas);
+  const ciclos = await ciclosDasConversas(db, empresaId, ids, vistas, new Map(conversas.map(c => [c.id, c.resolucao_ligacao_ate])));
   for (const conversa of conversas) {
     const ciclo = ciclos.get(conversa.id);
     resultado.nao_visualizadas[conversa.id] = ciclo.naoVistas;
