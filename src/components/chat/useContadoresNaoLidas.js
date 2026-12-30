@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
+import { criarFilaContadores } from './filaContadores';
+import { aplicarContagemServidor } from './indicadoresConversa';
 
-const mapaValido = mapa => mapa && typeof mapa === 'object' && !Array.isArray(mapa);
 const assinatura = c => [c?.data_ultima_mensagem,c?.ultimo_remetente,c?.status,c?.resolucao_ligacao_ate].join('|');
 
 export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,revisaoLeitura,crmEmFoco,versoesLeitura,aoAtualizar}) {
@@ -9,65 +10,66 @@ export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,r
     [empresaId,user?.id,user?.colaborador_id,user?.perfil,user?.whatsapp_permissoes_json,user?.data?.whatsapp_permissoes_json]);
   const listaRef = useRef(conversas); listaRef.current = conversas;
   const controlador = useRef(null);
+  const priorizar=useCallback(id=>{if(id) controlador.current?.priorizar([id]);},[]);
 
   useEffect(()=>{
     if (!escopo) return;
     aoAtualizar({naoVisualizadas:{},pendentes:{}});
-    let ativo = true, rodando = false, timer;
-    const pendentes = new Set(), vistos = new Map();
-    const agendar = () => {
-      if (!ativo || rodando || document.visibilityState === 'hidden') return;
-      clearTimeout(timer);
-      timer = setTimeout(executar,180);
-    };
-    const atualizar = (todos = false) => {
-      const lista = listaRef.current || [];
-      for (const c of lista) if (c.id && (todos || vistos.get(c.id) !== assinatura(c))) {
-        pendentes.add(c.id); vistos.set(c.id,assinatura(c));
-      }
-      agendar();
-    };
-    const executar = async () => {
-      if (!ativo || rodando || document.visibilityState === 'hidden') return;
-      rodando = true;
-      try {
-        let primeiro = true;
-        while (ativo && pendentes.size && document.visibilityState !== 'hidden') {
-          // A primeira leva privilegia os contatos mais recentes; demais em lotes.
-          const ids = [...pendentes].slice(0,primeiro?40:200); primeiro=false;
-          ids.forEach(id=>pendentes.delete(id));
-          const porId = new Map((listaRef.current||[]).map(c=>[c.id,c]));
-          const versoes = new Map(ids.map(id=>[id,versoesLeitura.current.get(id)]));
-          let data;
-          try {({data}=await base44.functions.invoke('contarNaoLidasBatePapo',{empresa_id:empresaId,conversa_ids:ids}));}
-          catch {continue;}
-          if (!ativo) break;
-          aoAtualizar(prev=>{
-            const novo = {naoVisualizadas:{...prev.naoVisualizadas},pendentes:{...prev.pendentes}};
-            const atuais = new Map((listaRef.current||[]).map(c=>[c.id,c]));
-            for (const id of ids) {
-              if (!atuais.has(id) || versoes.get(id)!==versoesLeitura.current.get(id) ||
-                  assinatura(atuais.get(id))!==assinatura(porId.get(id))) continue;
-              const v = data?.nao_visualizadas?.[id], p = data?.pendente_resposta?.[id];
-              if (mapaValido(data?.nao_visualizadas) && Number.isFinite(v)) novo.naoVisualizadas[id]=Math.max(0,v);
-              if (mapaValido(data?.pendente_resposta) && Number.isFinite(p)) {
-                const c=atuais.get(id);
-                novo.pendentes[id]={...novo.pendentes[id],quantidade:Math.max(0,p),data:c.data_ultima_mensagem,remetente:c.ultimo_remetente};
-              }
-            }
-            return novo;
-          });
+    let ativo=true;
+    const vistos=new Map();
+    const listaPorId=()=>new Map((listaRef.current||[]).map(c=>[c.id,c]));
+    const fila=criarFilaContadores({
+      visivel:()=>document.visibilityState!=='hidden',
+      consultar:async ids=>{
+        const porId=listaPorId();
+        const versoes=new Map(ids.map(id=>[id,versoesLeitura.current.get(id)]));
+        const {data}=await base44.functions.invoke('contarNaoLidasBatePapo',{empresa_id:empresaId,conversa_ids:ids});
+        if(!data || data.error || !data.nao_visualizadas || !data.pendente_resposta) throw new Error('Contagem indisponível');
+        return {data,porId,versoes};
+      },
+      receber:({data,porId,versoes},ids,eAtual)=>{
+        const atuais=listaPorId();
+        const falhas=new Set(data.incompletos||[]);
+        const validos=[];
+        for(const id of ids){
+          if(!atuais.has(id)||!eAtual(id)) continue;
+          if(versoes.get(id)!==versoesLeitura.current.get(id)||assinatura(atuais.get(id))!==assinatura(porId.get(id))){falhas.add(id);continue;}
+          if(Number.isFinite(data.nao_visualizadas[id])&&Number.isFinite(data.pendente_resposta[id])) validos.push(id);
         }
-      } finally {rodando=false;if(ativo && pendentes.size) agendar();}
+        if(validos.length) aoAtualizar(prev=>{
+          let novo=prev;
+          const lista=listaPorId();
+          for(const id of validos){
+            if(!ativo||!eAtual(id)||!lista.has(id)||versoes.get(id)!==versoesLeitura.current.get(id)||assinatura(lista.get(id))!==assinatura(porId.get(id))) continue;
+            novo=aplicarContagemServidor(novo,lista.get(id),data.nao_visualizadas[id],data.pendente_resposta[id],data.referencias?.[id]);
+          }
+          return novo;
+        });
+        return [...falhas].filter(id=>atuais.has(id)&&eAtual(id));
+      }
+    });
+    const atualizar=(todos=false)=>{
+      const lista=listaRef.current||[], novas=[], antigas=[];
+      for(const c of lista){
+        if(!c.id)continue;
+        const anterior=vistos.get(c.id), atual=assinatura(c);
+        if(anterior!==atual){
+          vistos.set(c.id,atual);
+          if(anterior!==undefined || lista.indexOf(c)<12 || !todos) novas.push(c.id);
+          else antigas.push(c.id);
+        } else if(todos) antigas.push(c.id);
+      }
+      fila.adicionar(novas,true);fila.adicionar(antigas);
     };
-    controlador.current={atualizar,priorizar(ids){for(const id of ids) if(id) pendentes.add(id);agendar();}};
+    controlador.current={atualizar,priorizar:ids=>fila.adicionar(ids.filter(id=>listaPorId().has(id)),true)};
     atualizar(true);
     const intervalo=setInterval(()=>atualizar(true),60000);
-    const voltar=()=>{if(document.visibilityState==='visible') atualizar(true);};
+    const voltar=()=>{if(document.visibilityState==='visible'){fila.retomar();atualizar(true);}};
     document.addEventListener('visibilitychange',voltar);
-    return ()=>{ativo=false;clearTimeout(timer);clearInterval(intervalo);document.removeEventListener('visibilitychange',voltar);controlador.current=null;};
+    return ()=>{ativo=false;fila.parar();clearInterval(intervalo);document.removeEventListener('visibilitychange',voltar);controlador.current=null;};
   },[escopo,empresaId,aoAtualizar,versoesLeitura]);
 
   useEffect(()=>{controlador.current?.atualizar();},[conversaIdsKey]);
-  useEffect(()=>{if(crmEmFoco) controlador.current?.priorizar((listaRef.current||[]).slice(0,40).map(c=>c.id));},[revisaoLeitura,crmEmFoco]);
+  useEffect(()=>{if(crmEmFoco) controlador.current?.priorizar((listaRef.current||[]).slice(0,12).map(c=>c.id));},[revisaoLeitura,crmEmFoco]);
+  return priorizar;
 }

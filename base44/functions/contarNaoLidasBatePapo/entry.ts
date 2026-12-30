@@ -10,11 +10,12 @@ const tempo = (valor) => {
 const LIMITE_BADGE = 600;
 
 async function contarLote(db, { empresaId, conversas, usuarioId }) {
-  const resultado = { nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] };
+  const resultado = { nao_visualizadas: {}, pendente_resposta: {}, referencias: {}, incompletos: [] };
   conversas = conversas.filter(conversa => {
     if (conversa.status !== 'encerrada') return true;
     resultado.nao_visualizadas[conversa.id] = 0;
     resultado.pendente_resposta[conversa.id] = 0;
+    resultado.referencias[conversa.id] = { data: conversa.data_ultima_mensagem, remetente: conversa.ultimo_remetente };
     return false;
   });
   const ids = conversas.map((c) => c.id).filter(Boolean);
@@ -42,7 +43,15 @@ async function contarLote(db, { empresaId, conversas, usuarioId }) {
   const ciclos = await ciclosDasConversas(db, empresaId, ids, vistas, new Map(conversas.map(c => [c.id, c.resolucao_ligacao_ate])));
   for (const conversa of conversas) {
     const ciclo = ciclos.get(conversa.id);
+    if (!ciclo) { resultado.incompletos.push(conversa.id); continue; }
     resultado.nao_visualizadas[conversa.id] = ciclo.naoVistas;
+    resultado.referencias[conversa.id] = {
+      data: conversa.data_ultima_mensagem, remetente: conversa.ultimo_remetente,
+      ultima_cliente: ciclo.ultima_mensagem_cliente_em,
+      ultima_humana: ciclo.ultima_resposta_humana_em,
+      vista_ate: vistas.get(conversa.id) ? new Date(vistas.get(conversa.id)).toISOString() : null,
+      resolucao_ate: ciclo.resolucao_ligacao_ate,
+    };
     resultado.pendente_resposta[conversa.id] = conversa.status === 'ativa' && ciclo.aguardando_desde ? 1 : 0;
   }
   return resultado;
@@ -80,7 +89,7 @@ Deno.serve(async (req) => {
     if (Array.isArray(conversa_ids)) {
       const solicitadas = [...new Set(conversa_ids.filter((id) => typeof id === 'string'))].slice(0, 500);
       if (!solicitadas.length) {
-        return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] });
+        return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, referencias: {}, incompletos: [] });
       }
       // UMA passada para o lote inteiro. Repetir leituras/janela/agregado a cada
       // 80 conversas multiplicava o custo: a rodada passava de 20s, chamadas se
@@ -94,7 +103,7 @@ Deno.serve(async (req) => {
         );
         const conversas = candidatas.filter((c) => podeAcessarConversa(acesso, c));
         if (!conversas.length) {
-          return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, incompletos: [] });
+          return Response.json({ nao_visualizadas: {}, pendente_resposta: {}, referencias: {}, incompletos: [] });
         }
         const parcial = await contarLote(db, { empresaId: empresa_id, conversas, usuarioId: user.id });
         return Response.json(parcial);
