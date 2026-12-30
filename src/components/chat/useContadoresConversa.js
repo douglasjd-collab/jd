@@ -34,10 +34,10 @@ export function useContadoresConversa() {
     setContadoresConversa(prev=>aplicarConfirmacao(prev,conversaId,dataResposta,'resposta'));
   },[avancarVersao]);
 
-  const registrarResolucaoLigacao = useCallback(({conversaId,resolucao_ligacao_ate}={})=>{
+  const registrarResolucaoLigacao = useCallback(({conversaId,resolucao_ligacao_ate,pendente}={})=>{
     if (!conversaId || !resolucao_ligacao_ate) return;
     avancarVersao(conversaId);
-    setContadoresConversa(prev=>aplicarConfirmacao(prev,conversaId,resolucao_ligacao_ate,'ligacao'));
+    setContadoresConversa(prev=>pendente === false ? aplicarConfirmacao(prev,conversaId,resolucao_ligacao_ate,'ligacao') : prev);
   },[avancarVersao]);
 
   return {contadoresConversa,setContadoresConversa,versoesLeitura,aplicarLeituraConfirmada,registrarRespostaConfirmada,registrarRecebimento,registrarResolucaoLigacao,

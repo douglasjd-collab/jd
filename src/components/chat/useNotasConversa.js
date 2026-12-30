@@ -46,16 +46,21 @@ export default function useNotasConversa(conversa, user, empresaId) {
         colaborador_conversa_id: atual.colaborador_id || ''
       });
     }
-    await refresh();
+    void refresh();
     if (resolverLigacao) {
-      const { data } = await base44.functions.invoke('resolverAtendimentoLigacao', { conversa_id: atual.id, nota_id: salva?.id || nota?.id });
-      if (!data?.success) throw new Error(data?.error || 'Nota salva, mas a resolução ainda não foi registrada. Edite a nota para tentar novamente.');
+      let data;
+      try {
+        ({data} = await base44.functions.invoke('resolverAtendimentoLigacao', { conversa_id: atual.id, nota_id: salva?.id || nota?.id }));
+        if (!data?.success) throw new Error(data?.error || 'Resolução indisponível');
+      } catch(e) {
+        return {resolvida:false,erroResolucao:'Nota salva. Não foi possível registrar a resolução: '+(e?.response?.data?.error || e.message || 'tente novamente editando a nota')};
+      }
       const campos = { resolucao_ligacao_ate: data.resolucao_ligacao_ate };
       for (const prefixo of ['conversas-whatsapp', 'busca-conversas-global', 'conversas-flutuante']) {
         queryClient.setQueriesData({queryKey:[prefixo,empresaId]}, old => Array.isArray(old) ? old.map(c => c.id === atual.id ? {...c,...campos} : c) : old);
       }
       window.dispatchEvent(new CustomEvent('atendimento:ligacao-resolvida',{detail:{empresaId,conversaId:atual.id,...campos,pendente:data.pendente}}));
-      return {resolvida:true};
+      return {resolvida:true,pendente:data.pendente};
     }
     return {resolvida:false};
   };

@@ -23,7 +23,7 @@ export default function NotasConversaEditor({salvar, notaEditando, referencia, o
   const fechar = () => {setAberto(false); setTexto(''); setVisibilidade('interna'); setResolverLigacao(false); onFecharEdicao();};
   const gravar = async () => {
     setSalvando(true);
-    try {const resultado = await salvar(texto, visibilidade, notaEditando, referencia, resolverLigacao && chamada && visibilidade === 'interna'); fechar(); toast.success(resultado?.resolvida ? 'Ligação registrada como resolvida' : 'Nota salva');}
+    try {const resultado = await salvar(texto, visibilidade, notaEditando, referencia, resolverLigacao && chamada && visibilidade === 'interna'); fechar(); if(resultado?.erroResolucao) toast.error(resultado.erroResolucao); else toast.success(resultado?.resolvida ? (resultado.pendente ? 'Ligação resolvida; mensagem posterior continua pendente' : 'Ligação registrada como resolvida') : 'Nota salva');}
     catch(e) {toast.error(e.message || 'Não foi possível salvar a nota');}
     finally {setSalvando(false);}
   };

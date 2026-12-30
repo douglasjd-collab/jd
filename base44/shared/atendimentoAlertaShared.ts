@@ -138,9 +138,11 @@ export async function ciclosDasConversas(db: any, empresaId: string, ids: string
       // Uma anotação genérica, negativa, privada ou sem referência nunca resolve.
       const chamadas = new Map();
       for (const id of grupo) {
-        for (const m of (historicos.get(id)?.values() || [])) {
+        const historico = Array.from(historicos.get(id)?.values() || []) as any[];
+        const ultimaHumana = Date.parse(calcularEstadoAtendimento(historico).ultima_resposta_humana_em || '') || 0;
+        for (const m of historico) {
           if (ehChamadaRecebida(m) && !notasConsultadas.has(m.id) &&
-              Date.parse(m.data_envio) > (Date.parse(cortes.get(id) || '') || 0)) chamadas.set(m.id, m);
+              Date.parse(m.data_envio) > Math.max(ultimaHumana, Date.parse(cortes.get(id) || '') || 0)) chamadas.set(m.id, m);
         }
       }
       if (chamadas.size && db.NotaConversa) {
@@ -155,7 +157,7 @@ export async function ciclosDasConversas(db: any, empresaId: string, ids: string
             const chamada = chamadas.get(n.mensagem_referencia_id);
             if (!chamada || n.conversa_id !== chamada.conversa_id ||
                 !/^resolvid[oa] por liga[cç][aã]o[.!]?$/i.test(String(n.texto || '').trim()) ||
-                Date.parse(n.created_date || '') < Date.parse(chamada.data_envio)) continue;
+                (!Number.isFinite(Date.parse(n.created_date || '')) || Date.parse(n.created_date) < Date.parse(chamada.data_envio))) continue;
             if (Date.parse(chamada.data_envio) > (Date.parse(cortes.get(chamada.conversa_id) || '') || 0)) cortes.set(chamada.conversa_id, chamada.data_envio);
           }
           lote.forEach(id => notasConsultadas.add(id));

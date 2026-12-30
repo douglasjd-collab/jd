@@ -1073,7 +1073,9 @@ export default function BatePapo() {
             if (c.id === conv.id && conv.data_ultima_mensagem && conv.data_ultima_mensagem !== c.data_ultima_mensagem && conv.id === conversaSelecionadaIdRef.current) novaNaConversaAberta = true;
             return c.id === conv.id ? { ...c, ...conv } : c;
           });
-        }); if (novaNaConversaAberta) queryClient.invalidateQueries({ queryKey: ['mensagens-whatsapp', conv.id], exact: true, refetchType: 'active' });
+        });
+        queryClient.setQueriesData({ queryKey: ['busca-conversas-global', empresaId] }, old => Array.isArray(old) ? old.map(c => c.id === conv.id ? {...c,...conv} : c) : old);
+        if (novaNaConversaAberta) queryClient.invalidateQueries({ queryKey: ['mensagens-whatsapp', conv.id], exact: true, refetchType: 'active' });
       }
       // A transferência pode colocar a conversa na fila de outro atendente.
       // A listagem autorizada decide para quem ela deve aparecer.
@@ -1097,7 +1099,7 @@ export default function BatePapo() {
   // Real-time: atualizar mensagens quando chegar nova mensagem no banco
   // Usar ref para ter acesso ao valor atual sem re-criar a subscription
   const conversaSelecionadaIdRef = React.useRef(conversaSelecionadaId);
-  const conversasRef = React.useRef(conversas);
+  const conversasRef = React.useRef(conversasFonte);
   const notificadasRef = React.useRef(new Set()); // IDs já notificados — evita duplicatas
   const empresaIdRef = React.useRef(empresaId);
   // Canais liberados para este usuário: o aviso do navegador nunca sai de um
@@ -1115,7 +1117,7 @@ export default function BatePapo() {
     return () => { ativo = false; };
   }, [empresaId]);
   React.useEffect(() => { conversaSelecionadaIdRef.current = conversaSelecionadaId; }, [conversaSelecionadaId]);
-  React.useEffect(() => { conversasRef.current = conversas; }, [conversas]);
+  React.useEffect(() => { conversasRef.current = conversasFonte; }, [conversasFonte]);
   React.useEffect(() => { empresaIdRef.current = empresaId; }, [empresaId]);
 
   // Subscription para updates de status de mensagens (ACKs/leitura) em tempo real
@@ -1239,7 +1241,7 @@ export default function BatePapo() {
       }
     });
     return unsub;
-  }, [empresaId, refetchConversas, refetchMensagens]);
+  }, [empresaId, refetchConversas, refetchMensagens, registrarRecebimento, reconciliarLeitura]);
 
   const criarConversaMutation = useMutation({
     mutationFn: async ({ telefone, nome }) => {

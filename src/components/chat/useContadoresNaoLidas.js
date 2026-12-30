@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { base44 } from '@/api/base44Client';
 
 const mapaValido = mapa => mapa && typeof mapa === 'object' && !Array.isArray(mapa);
-const assinatura = c => [c.data_ultima_mensagem,c.ultimo_remetente,c.status,c.resolucao_ligacao_ate].join('|');
+const assinatura = c => [c?.data_ultima_mensagem,c?.ultimo_remetente,c?.status,c?.resolucao_ligacao_ate].join('|');
 
 export function useContadoresNaoLidas({empresaId,user,conversas,conversaIdsKey,revisaoLeitura,crmEmFoco,versoesLeitura,aoAtualizar}) {
   const escopo = useMemo(()=>empresaId && user?.id ? [empresaId,user.id,user.colaborador_id,user.perfil,user.whatsapp_permissoes_json||user.data?.whatsapp_permissoes_json||''].join('|') : null,

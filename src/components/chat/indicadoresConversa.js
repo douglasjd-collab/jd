@@ -15,7 +15,7 @@ export function aplicarRecebimento(prev, m) {
 }
 export function aplicarConfirmacao(prev, id, ate, tipo, quantidade) {
   const p = prev.pendentes?.[id] || {};
-  const recebidoDepois = tempo(p.ultimaRecebidaEm) > tempo(ate);
+  const recebidoDepois = Math.max(tempo(p.ultimaRecebidaEm),p.remetente === 'cliente' ? tempo(p.data) : 0) > tempo(ate);
   if (tipo === 'leitura') {
     if (tempo(p.vistaAte) > tempo(ate)) return prev;
     return {...prev,naoVisualizadas:{...prev.naoVisualizadas,[id]:recebidoDepois ? Math.max(1,quantidade) : quantidade},
