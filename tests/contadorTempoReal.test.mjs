@@ -50,3 +50,12 @@ test('falha temporária tenta de novo automaticamente e mensagem nova não esper
   fila.adicionar(['nova'],true);await clock.avancar(75);assert.deepEqual(chamadas,[['c'],['nova']]);
   await clock.avancar(1000);assert.deepEqual(chamadas,[['c'],['nova'],['c']]);fila.parar();
 });
+
+test('lote histórico que falha não vira dezenas de chamadas urgentes; envio pausa novas consultas',async()=>{
+  const clock=relogio(), chamadas=[];let pode=true;
+  const fila=criarFilaContadores({...clock,visivel:()=>pode,consultar:async ids=>{chamadas.push(ids);if(chamadas.length===1)throw Error('503');return {};},receber:()=>[]});
+  const ids=Array.from({length:40},(_,i)=>String(i));fila.adicionar(ids);await clock.avancar(180);
+  pode=false;fila.adicionar(['novo'],true);await clock.avancar(10000);assert.equal(chamadas.length,1);
+  pode=true;fila.retomar();await clock.avancar(75);assert.deepEqual(chamadas[1],['novo']);
+  await clock.avancar(30000);assert.deepEqual(chamadas[2],ids);fila.parar();
+});

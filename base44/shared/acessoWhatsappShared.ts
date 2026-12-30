@@ -186,8 +186,14 @@ export async function carregarConversaAutorizada({ base44, user, conversaId, con
   if (!conversaId) return { erro: 'conversa_id é obrigatório', status: 400 } as const;
   const db = base44.asServiceRole.entities;
   let conversa;
+  // Envio interativo: preferir as leituras autenticadas do próprio atendente
+  // (RLS), poupando a cota de serviço usada pela sincronização. A validação
+  // de empresa e da permissão atual da instância continua obrigatória.
+  if (consultarCanalDireto && base44.entities?.ConversaWhatsapp) {
+    try { conversa = await base44.entities.ConversaWhatsapp.get(conversaId); } catch (_) { /* fallback com autorização explícita abaixo */ }
+  }
   try {
-    conversa = await lerComEspera(() => db.ConversaWhatsapp.get(conversaId));
+    if (!conversa) conversa = await lerComEspera(() => db.ConversaWhatsapp.get(conversaId), consultarCanalDireto ? 0 : 2);
   } catch (erro: any) {
     if (consultarCanalDireto && Number(erro?.status ?? erro?.response?.status) === 429) {
       return { erro: 'Limite temporário de consultas ao CRM', status: 429 } as const;
@@ -212,13 +218,19 @@ export async function carregarConversaAutorizada({ base44, user, conversaId, con
 
     if (consultarCanalDireto && conversa.connection_id) {
       let config;
+      const filtroCanal = {
+        empresa_id: conversa.empresa_id,
+        colaborador_user_id: user.id,
+        connection_id: conversa.connection_id,
+        ativo: true,
+      };
+      // RLS permite ao usuário ler sua própria permissão; não usar cache nem
+      // confiar em parâmetros de canal enviados pelo navegador.
+      if (base44.entities?.PermissaoWhatsappColaborador) {
+        try { [config] = await base44.entities.PermissaoWhatsappColaborador.filter(filtroCanal, '-updated_date', 1); } catch (_) { /* serviço como fallback */ }
+      }
       try {
-        [config] = await lerComEspera(() => db.PermissaoWhatsappColaborador.filter({
-          empresa_id: conversa.empresa_id,
-          colaborador_user_id: user.id,
-          connection_id: conversa.connection_id,
-          ativo: true,
-        }, '-updated_date', 1));
+        if (!config) [config] = await lerComEspera(() => db.PermissaoWhatsappColaborador.filter(filtroCanal, '-updated_date', 1), 0);
       } catch (erro: any) {
         if (Number(erro?.status ?? erro?.response?.status) === 429) {
           return { erro: 'Limite temporário de consultas ao CRM', status: 429 } as const;

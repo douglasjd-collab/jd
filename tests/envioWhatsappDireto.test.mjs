@@ -47,3 +47,20 @@ test('cancelamento durante preparação impede chamada de envio',async()=>{
   await assert.rejects(()=>enviarWhatsappDireto(client,{...base,arquivo:{file:{size:1},tipo:'audio/mpeg'}},{signal:ctrl.signal,ler:async()=>{ctrl.abort();return 'a';}}),/cancelado/);
   assert.equal(chamadas.length,0);
 });
+const validacao=(status=503)=>Object.assign(new Error('temporária'),{response:{status,data:{codigo:'VALIDACAO_ENVIO_TEMPORARIA',envio_iniciado:false,aguardar_segundos:2}}});
+test('validação temporária comprovada é repetida sem preparar mídia de novo',async()=>{
+  const {client,chamadas}=fake();let n=0;const etapas=[];
+  client.functions.invoke=async(nome,payload)=>{chamadas.push([nome,payload]);if(++n===1)throw validacao();return {data:{success:true,message_id:'ok'}};};
+  const r=await enviarWhatsappDireto(client,{...base,arquivo:{file:{size:2},tipo:'application/pdf',nome:'a.pdf'}},{esperar:async(ms)=>{assert.equal(ms,2000);},aoAguardarValidacao:()=>etapas.push('validação'),aoEnviar:()=>etapas.push('enviar')});
+  assert.equal(r.message_id,'ok');assert.deepEqual(etapas,['enviar','validação','enviar']);assert.equal(chamadas.length,3);assert.equal(chamadas[1][1],chamadas[2][1]);
+});
+test('validação persistente tem limite; erro ambíguo depois de tentativa não repete',async()=>{
+  const {client}=fake();let n=0;client.functions.invoke=async()=>{n++;throw validacao(429);};
+  await assert.rejects(()=>enviarWhatsappDireto(client,base,{esperar:async()=>{}}),e=>e.podeReenviar===true);assert.equal(n,3);
+  n=0;client.functions.invoke=async()=>{if(++n===1)throw validacao();throw new Error('timeout');};
+  await assert.rejects(()=>enviarWhatsappDireto(client,base,{esperar:async()=>{}}),e=>e.podeReenviar===false);assert.equal(n,2);
+});
+test('cancelar durante espera de validação não inicia nova tentativa',async()=>{
+  const {client}=fake();const ctrl=new AbortController();let n=0;client.functions.invoke=async()=>{n++;throw validacao();};
+  await assert.rejects(()=>enviarWhatsappDireto(client,base,{signal:ctrl.signal,esperar:async()=>ctrl.abort()}),/cancelado/);assert.equal(n,1);
+});

@@ -161,3 +161,15 @@ test('fila só repete uma validação temporária que aconteceu antes do envio',
   assert.equal(atrasoValidacaoEnvio(503, {}), null);
   assert.equal(atrasoValidacaoEnvio(undefined, resposta), null);
 });
+
+test('envio usa leitura autenticada da conversa e da permissão atual sem consumir a cota de serviço',async()=>{
+  const conversa={id:'chat',empresa_id:'empresa',connection_id:'douglas'};
+  let nivel='todas',servico=0;
+  const db={ConversaWhatsapp:{get:async()=>{servico++;throw Error('429');}},PermissaoWhatsappColaborador:{filter:async()=>{servico++;throw Error('429');}}};
+  const entities={ConversaWhatsapp:{get:async()=>conversa},PermissaoWhatsappColaborador:{filter:async f=>{assert.equal(f.connection_id,'douglas');assert.equal(f.colaborador_user_id,'atendente');return [{nivel_acesso:nivel}];}}};
+  const opcoes={base44:{entities,asServiceRole:{entities:db}},user:{id:'atendente',empresa_id:'empresa'},conversaId:'chat',consultarCanalDireto:true};
+  assert.equal((await shared.carregarConversaAutorizada(opcoes)).conversa,conversa);
+  nivel='sem_acesso';assert.equal((await shared.carregarConversaAutorizada(opcoes)).status,403);
+  assert.equal((await shared.carregarConversaAutorizada({...opcoes,user:{id:'atendente',empresa_id:'outra'}})).status,403);
+  assert.equal(servico,0);
+});
