@@ -42,6 +42,10 @@
       "type": "string",
       "format": "date-time"
     },
+    "transcricoes_json": {
+      "type": "string",
+      "description": "Transcri\u00e7\u00f5es operacionais sanitizadas, cache interno por mensagem"
+    },
     "analise_json": {
       "type": "string"
     },
