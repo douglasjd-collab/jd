@@ -7,6 +7,7 @@ import { Send, Paperclip, Smile, AlertCircle, Mic, X, PenLine, Zap, FileText, Pl
 import MensagensRapidasModal from './MensagensRapidasModal';
 import TemplateMetaModal from './TemplateMetaModal';
 import StickerPicker from './StickerPicker';
+import RekisAvatar from '@/components/rekis/RekisAvatar';
 import ImageEditorModal from './image-editor/ImageEditorModal';
 import { base44 } from '@/api/base44Client';
 import { useQuery } from '@tanstack/react-query';
@@ -735,7 +736,7 @@ export default function EnviarMensagemForm({ onEnviar, isLoading = false, nomeUs
                     onClick={() => { setRekisOpen(!rekisOpen); setMenuPlusOpen(false); }}
                     className={`w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors border-t border-slate-100 ${rekisOpen ? 'bg-emerald-50 text-emerald-700' : 'text-slate-700 hover:bg-slate-50'}`}
                   >
-                    <span className="text-base font-bold text-emerald-700">R</span>
+                    <RekisAvatar className="h-6 w-6" />
                     <span>Rekis IA</span>
                     {rekisOpen && <span className="ml-auto text-xs text-emerald-600 font-medium">Aberto</span>}
                   </button>
