@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Sparkles, ClipboardList, Users, MessageSquare, RefreshCw, Loader2, Clock, CheckCircle2 } from 'lucide-react';
 import { base44 } from '@/api/base44Client';
 import { toast } from 'sonner';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { encodeFloat32ToMp3 } from '@/utils/converterAudioParaMp3';
+import { enviarWhatsappDireto } from '@/components/chat/envioWhatsappDireto';
 import RekisAvatar from './RekisAvatar';
 
 const fechado = t => ['concluido','arquivado','cancelado','finalizado'].includes(t.status);
@@ -18,6 +20,39 @@ export default function RekisPanel({ conversa, tarefas = [], onClose, onDraft, o
   const [saving,setSaving] = useState(false);
   const [erro,setErro] = useState('');
   const [contagemManual,setContagem] = useState(null);
+  const [voz,setVoz] = useState(null);
+  const [gerandoVoz,setGerandoVoz] = useState(false);
+  const [enviandoVoz,setEnviandoVoz] = useState(false);
+  const [envioIncerto,setEnvioIncerto] = useState(false);
+  const queryClient = useQueryClient();
+  useEffect(()=>()=>{if(voz?.url) URL.revokeObjectURL(voz.url);},[voz]);
+  const gerarVoz = async (texto) => {
+    if(gerandoVoz||enviandoVoz||!texto?.trim())return;
+    setGerandoVoz(true);setVoz(null);setEnvioIncerto(false);
+    try {
+      const r=await base44.functions.invoke('rekisGerarVoz',{conversa_id:conversa.id,texto:texto.slice(0,500)});
+      if(!r.data?.success||!r.data.pcm_base64)throw new Error(r.data?.error||'Áudio indisponível.');
+      const bin=atob(r.data.pcm_base64);const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));
+      const dv=new DataView(bytes.buffer);const samples=new Float32Array(bytes.length/2);
+      for(let i=0;i<samples.length;i++)samples[i]=dv.getInt16(i*2,true)/32768;
+      const {blob,base64:mp3}=await encodeFloat32ToMp3(samples,r.data.sample_rate);
+      setVoz({url:URL.createObjectURL(blob),base64:mp3,tamanho:blob.size,roteiro:r.data.roteiro});
+    }catch(e){toast.error(e?.response?.data?.error||e.message||'Falha ao gerar voz.');}
+    finally{setGerandoVoz(false);}
+  };
+  const enviarVoz = async () => {
+    if(!voz||enviandoVoz||envioIncerto||!window.confirm('Enviar o áudio do Rekis para este cliente no WhatsApp?'))return;
+    const local = new Intl.DateTimeFormat('en-US',{timeZone:'America/Recife',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+    const p=Object.fromEntries(local.map(x=>[x.type,x.value]));
+    if(!['Mon','Tue','Wed','Thu','Fri'].includes(p.weekday)||Number(p.hour)<8||Number(p.hour)>=17){toast.error('Envio de voz do Rekis somente das 08h às 17h.');return;}
+    setEnviandoVoz(true);
+    try{
+      await enviarWhatsappDireto(base44,{conversa,empresaId:conversa.empresa_id,texto:'',arquivo:{base64:voz.base64,tipo:'audio/mpeg',nome:'rekis.mp3',tamanho:voz.tamanho}});
+      toast.success('Áudio encaminhado ao WhatsApp.');setVoz(null);
+      queryClient.invalidateQueries({queryKey:['mensagens-whatsapp',conversa.id]});
+    }catch(e){if(!e.podeReenviar)setEnvioIncerto(true);toast.error(e.message||'Falha no envio de áudio.');}
+    finally{setEnviandoVoz(false);}
+  };
   const monitor = useQuery({queryKey:['rekis-monitoramento',conversa.id],queryFn:async()=>{const r=await base44.functions.invoke('rekisConsultarMonitoramento',{conversa_id:conversa.id});return r.data;},refetchInterval:30000,staleTime:15000,retry:1});
   const automatico = monitor.data;
   const analise = analiseManual || automatico?.analise || null;
@@ -48,7 +83,7 @@ export default function RekisPanel({ conversa, tarefas = [], onClose, onDraft, o
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
       <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3">
         <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800"><Clock size={14}/> Expediente: 08h–17h, dias úteis</div>
-        <p className="mt-2 text-sm text-slate-700">Monitoro mensagens recebidas e preparo orientações. Toda ação depende da sua confirmação.</p>
+        <p className="mt-2 text-sm text-slate-700">Analiso textos e áudios de atendimentos autorizados com OpenAI. Você pode revisar a resposta em texto ou voz antes de enviar.</p>
         <div className="mt-2 rounded-lg bg-white px-2 py-2 text-xs text-slate-700">
           {monitor.isLoading?'Consultando monitoramento…':monitor.isError?'Não foi possível consultar o monitoramento.':automatico?.pendente?(automatico?.em_expediente?'Na fila de análise automática.':'Na fila para o próximo expediente.'):automatico?.analisado_em?'Última análise automática: '+new Date(automatico.analisado_em).toLocaleString('pt-BR',{timeZone:'America/Recife'}):'Aguardando a primeira análise de mensagem recebida.'}
           {analiseManual&&automatico?.analise&&<button type="button" className="ml-2 font-semibold text-emerald-700" onClick={()=>setAnalise(null)}>Ver análise automática</button>}
@@ -64,7 +99,7 @@ export default function RekisPanel({ conversa, tarefas = [], onClose, onDraft, o
       {analise && <section className="space-y-3">
         <div className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-slate-900">{analiseManual?"Resumo sob demanda":"Resumo automático"}</h3><span className={'rounded-full px-2 py-1 text-xs font-medium '+(['alta','urgente'].includes(analise.prioridade)?'bg-red-100 text-red-700':'bg-emerald-100 text-emerald-800')}>{prioridade[analise.prioridade]||analise.prioridade}</span></div><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{analise.resumo}</p><p className="mt-2 text-xs text-slate-500">{analise.situacao} · {contagem?.mensagens_analisadas||0} mensagens analisadas</p></div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><h3 className="text-sm font-semibold text-emerald-900">Próxima ação recomendada</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{analise.proxima_acao}</p>{analise.setor_sugerido&&<p className="mt-2 text-xs font-medium text-emerald-800">Setor: {analise.setor_sugerido}</p>}{analise.conclusao_sugerida&&<p className="mt-2 flex items-center gap-1 text-xs font-semibold text-emerald-800"><CheckCircle2 size={14}/> Verificar conclusão com o responsável.</p>}{analise.sugerir_tarefa&&<p className="mt-2 text-xs font-semibold text-emerald-800">Recomenda criar ou revisar uma tarefa.</p>}{analise.sugerir_transferencia&&<p className="mt-2 text-xs font-semibold text-emerald-800">Recomenda encaminhar ao setor indicado.</p>}</div>
-        {analise.mensagem&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold">Mensagem sugerida</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{analise.mensagem}</p><button type="button" onClick={()=>onDraft(analise.mensagem)} className="mt-3 flex items-center gap-2 text-sm font-semibold text-emerald-700"><MessageSquare size={15}/> Inserir no campo de mensagem</button></div>}
+        {analise.mensagem&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold">Mensagem sugerida</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{analise.mensagem}</p><button type="button" onClick={()=>onDraft(analise.mensagem)} className="mt-3 flex items-center gap-2 text-sm font-semibold text-emerald-700"><MessageSquare size={15}/> Inserir no campo de mensagem</button><button type="button" disabled={gerandoVoz||enviandoVoz} onClick={()=>gerarVoz(analise.mensagem)} className="mt-3 flex items-center gap-2 text-sm font-semibold text-emerald-700 disabled:opacity-50">{gerandoVoz?<Loader2 size={15} className="animate-spin"/>:<span aria-hidden="true">🔊</span>}{gerandoVoz?'Gerando áudio…':'Gerar resposta em áudio'}</button>{voz&&<div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-2"><p className="text-xs text-slate-600">Voz gerada por IA. Confira antes de enviar.</p><audio controls src={voz.url} className="w-full" /><p className="text-xs text-slate-500">{voz.roteiro}</p><button type="button" onClick={enviarVoz} disabled={enviandoVoz||envioIncerto} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{enviandoVoz?'Enviando…':envioIncerto?'Confira o histórico antes de repetir':'Enviar áudio no WhatsApp'}</button></div>}</div>}
         {analise.observacao&&<div className="rounded-xl border border-slate-200 p-3"><h3 className="text-sm font-semibold">Observação interna sugerida</h3><p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{analise.observacao}</p><button type="button" disabled={saving} onClick={salvarNota} className="mt-3 text-sm font-semibold text-emerald-700">{saving?'Salvando...':'Registrar observação'}</button></div>}
       </section>}
       <div className="grid grid-cols-2 gap-2"><button onClick={onNewTask} className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 p-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><ClipboardList size={16}/> Nova tarefa</button><button onClick={onTransfer} className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 p-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Users size={16}/> Transferir</button></div>
