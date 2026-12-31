@@ -11,10 +11,10 @@ const INICIO='2026-12-31T17:58:00.000Z';
 export const normalizar=(s:any)=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export function pedidoBoleto(texto:any){
   const t=normalizar(texto);
-  if(!/\bboletos?\b|\bsegunda via\b|\b2[ªa] via\b/.test(t))return null;
+  if(!/\bboletos?\b/.test(t))return null;
   // Excluir dúvidas, pagamentos já feitos, recusas, reclamações e pedidos múltiplos/duvidosos.
-  if(/\b(?:nao|nunca|cancelar|cancele|fraude|golpe|falso|contesta(?:r|cao|ndo)?|reclama(?:r|cao|ndo)?|comprovante|estorno|paguei|pagou|pago|ja recebi|ja tenho|ja mand|ja envi|valor do|quanto|quando vence|qual.*vencimento)\b/.test(t)||/\b(?:financiamento|emprestimo|consignado|cartao|energia|luz)\b/.test(t))return null;
-  const pedido=/\b(?:envia|enviar|envie|manda|mandar|mande|passa|passar|passe|preciso|quero|gostaria|solicito|solicitar|consegue|pode|poderia|tem como|meu boleto|minha segunda via|segunda via|2[ªa] via)\b/.test(t)||/^(?:oi[,. ]*|bom dia[,. ]*|boa tarde[,. ]*)?boletos?\s*(?:vencido|atualizado)?\s*(?:por favor)?[?!. ]*$/.test(t);
+  if(/\b(?:nao|nunca|cancelar|cancele|fraude|golpe|falso|contesta(?:r|cao|ndo)?|reclama(?:r|cao|ndo)?|comprovante|estorno|paguei|pagou|pago|ja recebi|ja tenho|ja mand(?:ei|ou)|ja envi(?:ei|ou)|chegou|recebi|recebeu|valor do|quanto|quando vence|qual.*vencimento)\b/.test(t)||/\b(?:financiamento|emprestimo|consignado|cartao|energia|luz)\b/.test(t))return null;
+  const pedido=/\b(?:envia|enviar|envie|manda|mandar|mande|passa|passar|passe|preciso|quero|gostaria|solicito|solicitar|consegue|pode|poderia|tem como|segunda via|2[ªa] via)\b/.test(t)||/^(?:oi[,. ]*|bom dia[,. ]*|boa tarde[,. ]*)?(?:meu\s+)?boletos?\s*(?:vencido|atualizado)?\s*(?:por favor)?[?!. ]*$/.test(t);
   if(!pedido)return null;
   const cons=/\b(?:consorcio|canopus|cota|grupo)\b/.test(t);
   const prot=/\b(?:protecao|premium|abn|protege|veicular|seguro)\b/.test(t);
