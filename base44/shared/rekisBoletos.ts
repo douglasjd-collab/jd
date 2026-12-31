@@ -14,7 +14,7 @@ export function pedidoBoleto(texto:any){
   if(!/\bboletos?\b/.test(t))return null;
   // Excluir dúvidas, pagamentos já feitos, recusas, reclamações e pedidos múltiplos/duvidosos.
   if(/\b(?:nao|nunca|cancelar|cancele|fraude|golpe|falso|contesta(?:r|cao|ndo)?|reclama(?:r|cao|ndo)?|comprovante|estorno|paguei|pagou|pago|ja recebi|ja tenho|ja mand(?:ei|ou)|ja envi(?:ei|ou)|chegou|recebi|recebeu|valor do|quanto|quando vence|qual.*vencimento)\b/.test(t)||/\b(?:financiamento|emprestimo|consignado|cartao|energia|luz)\b/.test(t))return null;
-  const pedido=/\b(?:envia|enviar|envie|manda|mandar|mande|passa|passar|passe|preciso|quero|gostaria|solicito|solicitar|consegue|pode|poderia|tem como|segunda via|2[ªa] via)\b/.test(t)||/^(?:oi[,. ]*|bom dia[,. ]*|boa tarde[,. ]*)?(?:meu\s+)?boletos?\s*(?:vencido|atualizado)?\s*(?:por favor)?[?!. ]*$/.test(t);
+  const pedido=/\b(?:envia|enviar|envie|manda|mandar|mande|passa|passar|passe|solicito|solicitar|segunda via|2[ªa] via)\b/.test(t)||/\b(?:preciso|quero|gostaria)(?:\s+de|\s+do|\s+da)?\s+(?:(?:o|um|meu)\s+)?boleto\b/.test(t)||/^(?:oi[,. ]*|bom dia[,. ]*|boa tarde[,. ]*)?(?:meu\s+)?boletos?\s*(?:vencido|atualizado)?\s*(?:por favor)?[?!. ]*$/.test(t);
   if(!pedido)return null;
   const cons=/\b(?:consorcio|canopus|cota|grupo)\b/.test(t);
   const prot=/\b(?:protecao|premium|abn|protege|veicular|seguro)\b/.test(t);
