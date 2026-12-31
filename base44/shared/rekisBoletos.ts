@@ -3,10 +3,10 @@ import {carregarAcessoWhatsapp,nivelNaConexao} from './acessoWhatsappShared.ts';
 import {enviarDapiDireto} from './dapiEnvioShared.ts';
 import {telefoneTesteIA} from './escopoTesteIA.ts';
 
-// Escopo aprovado: as duas linhas da JD em que ambas as atendentes têm acesso.
+// Escopo aprovado: as duas linhas da JD em que as três atendentes têm acesso.
 const EMPRESA='699696c2c9f5bffc2e67402b';
 const CANAIS=new Set(['6afe4455f2b7e0a226ee5c6e','6afe4455300e325d0579fdd4']);
-const KAMILLY='6a284faf4e2fb970fdd9103f', EDUARDA='699bdc6eb77368119281c599';
+const ATENDENTES=['6aea1e97513f560c46670baa','6a284faf4e2fb970fdd9103f','699bdc6eb77368119281c599']; // Brenda, Kamilly, Eduarda: ambas as modalidades.
 const INICIO='2026-12-31T17:58:00.000Z';
 export const normalizar=(s:any)=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export function pedidoBoleto(texto:any){
@@ -50,12 +50,28 @@ export async function atenderBoleto(api:any,atual:any,cOriginal:any,ultima:any,t
     const outros=rows(await db.AgenteIARegistro.filter({empresa_id:EMPRESA,tipo:'agente'},{limit:50}));
     if(outros.some(a=>{try{const d=JSON.parse(a.dados_json||'{}');return d.ativo===true&&Array.isArray(d.connection_ids)&&d.connection_ids.includes(c.connection_id);}catch{return false;}}))return {etapa:'revisao',motivo:'Outro agente de IA está habilitado para este contato de teste.'};
   }
-  const destino=await db.Colaborador.get(setor==='protecao'?EDUARDA:KAMILLY);
-  if(!destino||destino.empresa_id!==EMPRESA||destino.status!=='ativo'||!destino.user_id||destino.user_id==='pending')return {etapa:'revisao',motivo:'Responsável indisponível.'};
-  const acesso=await carregarAcessoWhatsapp({db,user:{id:destino.user_id},empresaId:EMPRESA});
-  if(acesso.erroLeitura||nivelNaConexao(acesso,c.connection_id)==='sem_acesso')return {etapa:'revisao',motivo:'Responsável sem acesso à instância de origem.'};
+  // Fila única, sem separar por produto: validar cada atendente e escolher a menos ocupada.
+  const validacoes=await Promise.allSettled(ATENDENTES.map(async id=>{
+    const d=await db.Colaborador.get(id);
+    if(!d||d.empresa_id!==EMPRESA||d.status!=='ativo'||!d.user_id||d.user_id==='pending')return null;
+    const tel=numero(d.telefone);
+    if(!tel||tel===numero(c.cliente_telefone))return null;
+    const acesso=await carregarAcessoWhatsapp({db,user:{id:d.user_id},empresaId:EMPRESA});
+    if(acesso.erroLeitura||nivelNaConexao(acesso,c.connection_id)==='sem_acesso')return null;
+    return d;
+  }));
+  const disponiveis=validacoes.flatMap(x=>x.status==='fulfilled'&&x.value?[x.value]:[]);
+  if(!disponiveis.length)return {etapa:'revisao',motivo:'Nenhuma das três atendentes está habilitada para a instância de origem.'};
+  const ids=disponiveis.map(d=>d.id);
+  const [abertas,avisosRecentes]=await Promise.all([
+    db.ConversaWhatsapp.filter({empresa_id:EMPRESA,status:'ativa',$or:[{atendimento_transferido_para_id:{$in:ids}},{responsavel_id:{$in:ids},responsavel_expira_em:{$gt:new Date().toISOString()}}]},{sort:'-updated_date',limit:500}),
+    db.AvisoTransferenciaAtendimento.filter({empresa_id:EMPRESA,destino_colaborador_id:{$in:ids},transferido_por_nome:'Rekis IA'},{sort:'-created_date',limit:100})
+  ]);
+  const carga=new Map(ids.map(id=>[id,0])),ultimo=new Map(ids.map(id=>[id,0]));
+  for(const a of rows(abertas)){const id=a.atendimento_transferido_para_id||a.responsavel_id;if(carga.has(id))carga.set(id,carga.get(id)+1);}
+  for(const a of rows(avisosRecentes)){const id=a.destino_colaborador_id,ts=Date.parse(a.created_date)||0;if(ultimo.has(id)&&ts>ultimo.get(id))ultimo.set(id,ts);}
+  const destino=disponiveis.sort((a,b)=>carga.get(a.id)-carga.get(b.id)||ultimo.get(a.id)-ultimo.get(b.id)||ATENDENTES.indexOf(a.id)-ATENDENTES.indexOf(b.id))[0];
   const telefone=numero(destino.telefone);
-  if(!telefone||telefone===numero(c.cliente_telefone))return {etapa:'revisao',motivo:'WhatsApp do responsável inválido ou igual ao do cliente.'};
   const recentes=rows(await db.MensagemWhatsapp.filter({empresa_id:EMPRESA,conversa_id:c.id},{sort:'-created_date',limit:5})).filter(m=>!m.apagada&&!m.excluida&&m.status!=='erro');
   if(recentes[0]?.id!==ultima.id||recentes[0]?.remetente!=='cliente'||c.ultimo_remetente==='vendedor'||!comercial())return {etapa:'revisao',motivo:'Conversa mudou antes da transferência.'};
   const h=historico(c.transferencias_json);
