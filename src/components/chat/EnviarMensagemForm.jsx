@@ -22,7 +22,7 @@ const isTouchDevice = () =>
   typeof window !== 'undefined' &&
   (navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches);
 
-export default function EnviarMensagemForm({ onEnviar, isLoading = false, nomeUsuario = '', empresaId = null, telefoneDestino = null, nomeCliente = null, conversaId = null, onTemplateEnviado = null, scriptExterno = null, coachIAOpen = false, setCoachIAOpen = null }) {
+export default function EnviarMensagemForm({ onEnviar, isLoading = false, nomeUsuario = '', empresaId = null, telefoneDestino = null, nomeCliente = null, conversaId = null, onTemplateEnviado = null, scriptExterno = null, rekisOpen = false, setRekisOpen = null }) {
   const [texto, setTexto] = useState('');
   const [assinaturaAtiva, setAssinaturaAtiva] = useState(() => {
     return localStorage.getItem('chat_assinatura') === 'true';
@@ -158,7 +158,7 @@ export default function EnviarMensagemForm({ onEnviar, isLoading = false, nomeUs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [texto, conversaId]);
 
-  // Resposta externa sugerida pelo Assistente GPT
+  // Mensagem sugerida pelo assistente operacional ou preenchida externamente
   useEffect(() => {
     if (scriptExterno) {
       setTexto(scriptExterno);
@@ -729,15 +729,15 @@ export default function EnviarMensagemForm({ onEnviar, isLoading = false, nomeUs
                   <FileText className="w-4 h-4 text-green-500" />
                   <span>Template Meta</span>
                 </button>
-                {setCoachIAOpen && (
+                {setRekisOpen && (
                   <button
                     type="button"
-                    onClick={() => { setCoachIAOpen(!coachIAOpen); setMenuPlusOpen(false); }}
-                    className={`w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors border-t border-slate-100 ${coachIAOpen ? 'bg-violet-50 text-violet-700' : 'text-slate-700 hover:bg-slate-50'}`}
+                    onClick={() => { setRekisOpen(!rekisOpen); setMenuPlusOpen(false); }}
+                    className={`w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors border-t border-slate-100 ${rekisOpen ? 'bg-emerald-50 text-emerald-700' : 'text-slate-700 hover:bg-slate-50'}`}
                   >
-                    <span className="text-base">🤖</span>
-                    <span>Assistente GPT</span>
-                    {coachIAOpen && <span className="ml-auto text-xs text-violet-500 font-medium">Aberto</span>}
+                    <span className="text-base font-bold text-emerald-700">R</span>
+                    <span>Rekis IA</span>
+                    {rekisOpen && <span className="ml-auto text-xs text-emerald-600 font-medium">Aberto</span>}
                   </button>
                 )}
               </div>
