@@ -1,0 +1,35 @@
+{
+  "name": "Rekis - Monitorar atendimentos (5 min)",
+  "description": "Analisa mensagens enfileiradas em hor\u00e1rio comercial, registra recomenda\u00e7\u00f5es sem enviar mensagens ou alterar atendimentos.",
+  "trigger": {
+    "config": {
+      "trigger_type": "scheduled",
+      "cron_expression": "*/5 8-16 * * 1-5",
+      "timezone": "America/Recife"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "rekis_monitorar_atendimentos",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "analisar": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "rekisProcessarFila",
+            "args": {}
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Analisar novas conversas",
+            "description": "Somente expediente"
+          }
+        }
+      }
+    ]
+  }
+}
