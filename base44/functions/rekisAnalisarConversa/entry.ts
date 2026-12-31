@@ -3,7 +3,7 @@ import { carregarConversaAutorizada } from '../../shared/acessoWhatsappShared.ts
 
 const lista = (x) => Array.isArray(x) ? x : (x?.items || []);
 const limpar = (v, max = 600) => String(v || '').replace(/(?:senha|password|token|código de acesso|codigo de acesso)\s*[:=]?[^\n]*/gi, '[credencial omitida]').replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[CPF omitido]').slice(0, max);
-const ids = (v) => { try { return Array.isArray(v) ? v : JSON.parse(v || '[]'); } catch { return []; } };
+const ids = (v) => { try { const parsed = Array.isArray(v) ? v : JSON.parse(v || '[]'); return Array.isArray(parsed) ? parsed : []; } catch { return []; } };
 export default async function(req: Request): Promise<Response> {
   try {
     const api = createClientFromRequest(req);
@@ -15,6 +15,7 @@ export default async function(req: Request): Promise<Response> {
     const acesso = await carregarConversaAutorizada({base44:api,user,conversaId});
     if ('erro' in acesso) return Response.json({error:acesso.erro},{status:acesso.status});
     const conversa = acesso.conversa;
+    if (conversa.bloqueado || /@g\.us$/i.test(String(conversa.whatsapp_id || ''))) return Response.json({error:'Rekis analisa somente atendimentos individuais ativos.'},{status:400});
     const [mensagensRaw,tarefasRaw,colabsRaw] = await Promise.all([
       api.entities.MensagemWhatsapp.filter({conversa_id:conversa.id,empresa_id:conversa.empresa_id},{sort:'-created_date',limit:50}),
       api.entities.Tarefa.filter({conversa_id:conversa.id,empresa_id:conversa.empresa_id},{sort:'-updated_date',limit:30}),
