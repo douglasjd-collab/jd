@@ -1,0 +1,40 @@
+{
+  "name": "Rekis - Nova tarefa",
+  "description": "Notificação interna exclusiva pela instância J D Promotora.",
+  "trigger": {
+    "config": {
+      "trigger_type": "entity",
+      "entity_name": "Tarefa",
+      "events": [
+        "create"
+      ]
+    },
+    "condition": null
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "rekis_nova_tarefa",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "notificar": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "rekisNotificarTarefas",
+            "args": {
+              "modo": "nova",
+              "tarefa_id": "${ .trigger.entity_id }"
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Rekis - Nova tarefa"
+          }
+        }
+      }
+    ]
+  }
+}

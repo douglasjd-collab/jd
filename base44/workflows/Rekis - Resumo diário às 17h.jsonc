@@ -1,0 +1,46 @@
+{
+  "name": "Rekis - Resumo diário às 17h",
+  "description": "Notificação interna exclusiva pela instância J D Promotora.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 17 * * 1-5",
+      "one_time_date": null,
+      "timezone": "America/Recife",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "rekis_resumo_diario",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "notificar": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "rekisNotificarTarefas",
+            "args": {
+              "modo": "resumo"
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Rekis - Resumo diário às 17h"
+          }
+        }
+      }
+    ]
+  }
+}

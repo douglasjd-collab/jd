@@ -1,6 +1,7 @@
 import {rows,comercial,individual,limpar} from './rekisMonitor.ts';
 import {carregarAcessoWhatsapp,nivelNaConexao} from './acessoWhatsappShared.ts';
 import {enviarDapiDireto} from './dapiEnvioShared.ts';
+import {conexaoInterna,CONEXAO_REKIS} from './rekisNotificacoes.ts';
 import {telefoneTesteIA} from './escopoTesteIA.ts';
 
 // Escopo aprovado: as duas linhas da JD em que as três atendentes têm acesso.
@@ -113,12 +114,13 @@ export async function atenderBoleto(api:any,atual:any,cOriginal:any,ultima:any,t
   }catch{await salvar({aviso_crm:'falha'}).catch(()=>{});}
   if(comercial()){
     try{
-      await salvar({aviso_whatsapp:'enviando'});
+      const central=await conexaoInterna(db);
+      await salvar({aviso_whatsapp:'enviando',aviso_connection_id:CONEXAO_REKIS});
       const mensagem='🔔 Atendimento transferido pelo Rekis\nCliente: '+limpar(c.cliente_nome||'Contato',60)+'\nSolicitação: '+tipo+'\n'+(base.cliente_resposta==='enviada'?'Resposta inicial enviada ao cliente.':'Confira a resposta ao cliente no histórico.')+'\nAtender: https://app.jdpromotora.com.br/BatePapo?conversa_id='+c.id;
-      const envio=await enviarDapiDireto(conn,'sendText',telefone,mensagem,{});
+      const envio=await enviarDapiDireto(central,'sendText',telefone,mensagem,{});
       if(idWa(envio)){await salvar({aviso_whatsapp:'enviado'});if(aviso)await db.AvisoTransferenciaAtendimento.update(aviso.id,{whatsapp_enviado_em:new Date().toISOString()});}
       else{await salvar({aviso_whatsapp:'sem_confirmacao'});if(aviso)await db.AvisoTransferenciaAtendimento.update(aviso.id,{whatsapp_erro:'D-API não confirmou a notificação. Confira manualmente.'});}
-    }catch{if(base.aviso_whatsapp!=='enviado')await salvar({aviso_whatsapp:'sem_confirmacao'}).catch(()=>{});}
+    }catch{if(base.aviso_whatsapp!=='enviado'){await salvar({aviso_whatsapp:'sem_confirmacao',aviso_connection_id:CONEXAO_REKIS}).catch(()=>{});if(aviso)await db.AvisoTransferenciaAtendimento.update(aviso.id,{whatsapp_erro:'Instância J D Promotora indisponível ou envio sem confirmação. Confira manualmente.'}).catch(()=>{});}}
   }else await salvar({aviso_whatsapp:'fora_expediente'});
   await salvar({etapa:'concluido'});return base;
 }

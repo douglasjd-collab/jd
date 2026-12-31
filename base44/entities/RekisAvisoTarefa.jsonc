@@ -1,0 +1,17 @@
+{
+  "name":"RekisAvisoTarefa","type":"object",
+  "properties":{
+    "empresa_id":{"type":"string"},
+    "connection_id":{"type":"string"},
+    "chave":{"type":"string"},
+    "colaborador_id":{"type":"string"},
+    "tarefa_id":{"type":"string"},
+    "tipo":{"type":"string","enum":["nova","pendencias","resumo"]},
+    "status":{"type":"string","enum":["pendente","enviando","enviado","sem_confirmacao","ignorado"]},
+    "motivo":{"type":"string"},
+    "whatsapp_message_id":{"type":"string"},
+    "enviado_em":{"type":"string","format":"date-time"}
+  },
+  "required":["empresa_id","connection_id","chave","colaborador_id","tipo","status"],
+  "rls":{"read":false,"create":{"id":{"$in":["__somente_servico_rekis__"]}},"update":{"id":{"$in":["__somente_servico_rekis__"]}},"delete":false}
+}
