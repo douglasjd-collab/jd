@@ -1,0 +1,39 @@
+{
+  "name": "Rekis - Receber mensagens para an\u00e1lise",
+  "description": "Enfileira mensagens recebidas eleg\u00edveis no CRM, sem analisar ou responder fora do expediente.",
+  "trigger": {
+    "config": {
+      "trigger_type": "entity",
+      "entity_name": "MensagemWhatsapp",
+      "events": [
+        "create"
+      ]
+    },
+    "condition": "${ .trigger.data.remetente == \"cliente\" }"
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "rekis_receber_mensagem",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "enqueue": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "rekisEnfileirarMensagem",
+            "args": {
+              "mensagem_id": "${ .trigger.entity_id }"
+            }
+          },
+          "then": "end",
+          "x-base44": {
+            "title": "Registrar mensagem na fila"
+          }
+        }
+      }
+    ]
+  }
+}
