@@ -2,7 +2,7 @@ import {createClientFromRequest} from 'npm:@base44/sdk@0.8.54';
 import WebSocket from 'npm:ws@8.18.3';
 import {carregarConversaAutorizada} from '../../shared/acessoWhatsappShared.ts';
 import {comercial,individual} from '../../shared/rekisMonitor.ts';
-import {chaveRekis} from '../../shared/rekisOpenAI.ts';
+import {chaveRekis,analisarOpenAI,erroOpenAI} from '../../shared/rekisOpenAI.ts';
 
 function gerarPCM(key:string, texto:string):Promise<string>{
   return new Promise((resolve,reject)=>{
@@ -39,8 +39,25 @@ export default async function(req:Request):Promise<Response>{
   try{
     const api=createClientFromRequest(req);const user=await api.auth.me().catch(()=>null);
     if(!user)return Response.json({error:'Não autenticado'},{status:401});
+    const {conversa_id,texto,acao}=await req.json().catch(()=>({}));
+    if(acao==='teste_integracao'){
+      if(user.role!=='admin')return Response.json({error:'Teste exclusivo do administrador'},{status:403});
+      const key=chaveRekis();if(!key)return Response.json({error:'Chave OpenAI não configurada.'},{status:503});
+      const resultado={texto:false,voz:false,transcricao:false,detalhes:[]};
+      const frase='Olá, sou o Rekis, assistente de inteligência artificial da JD Promotora.';
+      try{const x=await analisarOpenAI('Responda apenas com o objeto solicitado.',{teste:'OK'},{type:'object',properties:{ok:{type:'boolean'}},required:['ok']});resultado.texto=x.ok===true;}catch(e){resultado.detalhes.push('Texto: '+String(e.message).slice(0,100));}
+      try{
+        const pcm=Uint8Array.from(atob(await gerarPCM(key,frase)),c=>c.charCodeAt(0));resultado.voz=pcm.length>0;
+        const wav=new Uint8Array(44+pcm.length);const d=new DataView(wav.buffer);
+        const tag=(pos,s)=>{for(let i=0;i<s.length;i++)wav[pos+i]=s.charCodeAt(i);};
+        tag(0,'RIFF');d.setUint32(4,wav.length-8,true);tag(8,'WAVE');tag(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,24000,true);d.setUint32(28,48000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);tag(36,'data');d.setUint32(40,pcm.length,true);wav.set(pcm,44);
+        const form=new FormData();form.append('file',new Blob([wav],{type:'audio/wav'}),'teste.wav');form.append('model','gpt-transcribe');form.append('language','pt');
+        const t=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+key},body:form,signal:AbortSignal.timeout(30000)});
+        if(!t.ok)throw new Error(erroOpenAI(t.status));const j=await t.json();resultado.transcricao=typeof j.text==='string'&&j.text.trim().length>0;
+      }catch(e){resultado.detalhes.push((resultado.voz?'Transcrição: ':'Voz: ')+String(e.message).slice(0,100));}
+      return Response.json({success:resultado.texto&&resultado.voz&&resultado.transcricao,resultado});
+    }
     if(!comercial())return Response.json({error:'Geração de voz disponível no expediente, 08h–17h.'},{status:409});
-    const {conversa_id,texto}=await req.json().catch(()=>({}));
     if(typeof conversa_id!=='string'||!conversa_id||conversa_id.length>100||typeof texto!=='string'||!texto.trim()||texto.length>500)return Response.json({error:'Informe uma mensagem de até 500 caracteres.'},{status:400});
     const acesso=await carregarConversaAutorizada({base44:api,user,conversaId:conversa_id});
     if('erro' in acesso)return Response.json({error:acesso.erro},{status:acesso.status});
