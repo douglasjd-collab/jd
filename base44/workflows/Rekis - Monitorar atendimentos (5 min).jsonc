@@ -2,10 +2,20 @@
   "name": "Rekis - Monitorar atendimentos (5 min)",
   "description": "Analisa mensagens enfileiradas em hor\u00e1rio comercial, registra recomenda\u00e7\u00f5es sem enviar mensagens ou alterar atendimentos.",
   "trigger": {
+    "condition": null,
     "config": {
       "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
       "cron_expression": "*/5 8-16 * * 1-5",
-      "timezone": "America/Recife"
+      "one_time_date": null,
+      "timezone": "America/Recife",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
     }
   },
   "definition": {
