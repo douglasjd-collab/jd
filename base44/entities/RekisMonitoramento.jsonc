@@ -42,6 +42,10 @@
       "type": "string",
       "format": "date-time"
     },
+    "acao_boleto_json": {
+      "type": "string",
+      "description": "Auditoria e controle de duplicidade do encaminhamento autom\u00e1tico de boleto"
+    },
     "transcricoes_json": {
       "type": "string",
       "description": "Transcri\u00e7\u00f5es operacionais sanitizadas, cache interno por mensagem"
