@@ -22,8 +22,8 @@ export default function ChatMessageFooter({
   empresaId,
   selecionarConversa,
   scriptExterno,
-  coachIAOpen,
-  setCoachIAOpen,
+  rekisOpen,
+  setRekisOpen,
   nomeCliente,
 }) {
   const queryClient = useQueryClient();
@@ -177,8 +177,8 @@ export default function ChatMessageFooter({
         nomeCliente={nomeCliente}
         conversaId={conversaSelecionada?.id}
         scriptExterno={scriptExterno}
-        coachIAOpen={coachIAOpen}
-        setCoachIAOpen={setCoachIAOpen}
+        rekisOpen={rekisOpen}
+        setRekisOpen={setRekisOpen}
         onTemplateEnviado={() => {
           const qKey = ['mensagens-whatsapp', conversaSelecionada?.id];
           queryClient.invalidateQueries({ queryKey: qKey });
