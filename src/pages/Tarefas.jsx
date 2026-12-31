@@ -14,6 +14,8 @@ import TarefaCard from '@/components/tarefas/TarefaCard';
 import TarefaFormModal from '@/components/tarefas/TarefaFormModal';
 import TarefaDetalhesModal from '@/components/tarefas/TarefaDetalhesModal';
 import GerenciarEtapasModal from '@/components/tarefas/GerenciarEtapasModal';
+import RekisTarefas from '@/components/rekis/RekisTarefas';
+import RekisAvatar from '@/components/rekis/RekisAvatar';
 
 const STATUS_PADRAO = [
   { slug: 'a_fazer', nome: 'A Fazer', cor: '#f59e0b', ordem: 1 },
@@ -36,6 +38,7 @@ const SETORES_FALLBACK = [
 export default function Tarefas() {
   const [currentUser, setCurrentUser] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [rekisOpen, setRekisOpen] = useState(false);
   const [statusInicialForm, setStatusInicialForm] = useState(null);
   const [detalhesOpen, setDetalhesOpen] = useState(false);
   const [tarefaSelecionada, setTarefaSelecionada] = useState(null);
@@ -388,12 +391,14 @@ export default function Tarefas() {
 
   return (
     <div className="space-y-5">
+      <RekisTarefas open={rekisOpen} onClose={()=>setRekisOpen(false)} tarefas={tarefas} onOpenTask={(t)=>{setTarefaSelecionada(t);setDetalhesOpen(true);}} onNewTask={()=>{setTarefaSelecionada(null);setFormOpen(true);}} />
       <PageHeader
         title="Tarefas"
         subtitle="Gerencie tarefas da equipe com histórico e responsáveis múltiplos"
         actionLabel="Nova Tarefa"
         onAction={() => { setTarefaSelecionada(null); setFormOpen(true); }}
       >
+        <Button variant="outline" size="sm" className="gap-1.5 border-emerald-200 text-emerald-800" onClick={()=>setRekisOpen(true)}><RekisAvatar className="h-7 w-7"/> Rekis IA</Button>
         <div className="flex items-center gap-1 border rounded-lg p-0.5 bg-slate-100">
           <Button
             variant={modoVisualizacao === 'lista' ? 'default' : 'ghost'}
