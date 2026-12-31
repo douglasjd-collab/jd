@@ -98,7 +98,7 @@ export async function atenderBoleto(api:any,atual:any,cOriginal:any,ultima:any,t
   if(comercial()){
     try{
       await salvar({aviso_whatsapp:'enviando'});
-      const mensagem='🔔 Atendimento transferido pelo Rekis\nCliente: '+limpar(c.cliente_nome||'Contato',60)+'\nSolicitação: '+tipo+'\n'+(base.cliente_resposta==='enviada'?'Cliente já recebeu uma resposta inicial.':'Confira a resposta ao cliente no histórico.')+'\nAtender: https://app.jdpromotora.com.br/BatePapo?conversa_id='+c.id;
+      const mensagem='🔔 Atendimento transferido pelo Rekis\nCliente: '+limpar(c.cliente_nome||'Contato',60)+'\nSolicitação: '+tipo+'\n'+(base.cliente_resposta==='enviada'?'Resposta inicial enviada ao cliente.':'Confira a resposta ao cliente no histórico.')+'\nAtender: https://app.jdpromotora.com.br/BatePapo?conversa_id='+c.id;
       const envio=await enviarDapiDireto(conn,'sendText',telefone,mensagem,{});
       if(idWa(envio)){await salvar({aviso_whatsapp:'enviado'});if(aviso)await db.AvisoTransferenciaAtendimento.update(aviso.id,{whatsapp_enviado_em:new Date().toISOString()});}
       else{await salvar({aviso_whatsapp:'sem_confirmacao'});if(aviso)await db.AvisoTransferenciaAtendimento.update(aviso.id,{whatsapp_erro:'D-API não confirmou a notificação. Confira manualmente.'});}
