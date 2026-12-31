@@ -114,7 +114,7 @@ export default function BatePapo() {
     setConversaSelecionada(null);
     setMensagemParaResponder(null);
     setInfoLeadAberto(false);
-    setCoachIAOpen(false);
+    setRekisOpen(false);
   };
 
   // Confirma o carregamento ao painel JD, sem transmitir dados do atendimento.
@@ -432,13 +432,13 @@ export default function BatePapo() {
   const [agendadasOpen, setAgendadasOpen] = useState(false); const [permissoesOpen, setPermissoesOpen] = useState(false);
   const [agendarReuniaoModal, setAgendarReuniaoModal] = useState(null); // conversa
   const [mobileViewChat, setMobileViewChat] = useState(false); const swipeBack = useSwipeBack(() => setMobileViewChat(false)); const [produtividadeOpen, setProdutividadeOpen] = useState(false);
-  const [coachIAOpen, setCoachIAOpen] = useState(false);
+  const [rekisOpen, setRekisOpen] = useState(false);
   const [rekisView, setRekisView] = useState('rekis');
   const abrirCadastroIA = useCallback(() => {
     setRekisView('cadastro');
-    setCoachIAOpen(true);
+    setRekisOpen(true);
   }, []);
-  const [scriptCoach, setScriptCoach] = useState(null);
+  const [draftRekis, setDraftRekis] = useState(null);
   const [mobileActionSheet, setMobileActionSheet] = useState({ open: false, conversa: null });
   const [editorReenvioUrl, setEditorReenvioUrl] = useState(null);
   const [editarMensagemModal, setEditarMensagemModal] = useState(null); // { mensagem }
@@ -996,8 +996,8 @@ export default function BatePapo() {
 
       // Pré-preencher o campo de mensagem (ex: vindo do popup de chamada recebida)
       if (mensagemInicialUrl && conversaPorUrl) {
-        setScriptCoach(mensagemInicialUrl);
-        setTimeout(() => setScriptCoach(null), 500);
+        setDraftRekis(mensagemInicialUrl);
+        setTimeout(() => setDraftRekis(null), 500);
       }
 
       // Se veio por URL mas conversa ainda não está na lista, aguardar refetch
@@ -2353,8 +2353,8 @@ export default function BatePapo() {
                 }}
                 sipStatus="registrado"
                 chamadaAtiva={dapiChamadaAtivaVisivel ? { destino: conversaSelecionada?.cliente_telefone } : null}
-                coachIAOpen={coachIAOpen}
-                setCoachIAOpen={setCoachIAOpen}
+                rekisOpen={rekisOpen}
+                setRekisOpen={setRekisOpen}
                 onAbrirCadastroIA={abrirCadastroIA}
                 localizarMensagem={localizarMensagem}
                 onEncaminharMensagem={iniciarEncaminhar}
@@ -2478,16 +2478,16 @@ export default function BatePapo() {
                       user={user}
                       empresaId={empresaId}
                       selecionarConversa={selecionarConversa}
-                      scriptExterno={scriptCoach}
-                      coachIAOpen={coachIAOpen}
-                      setCoachIAOpen={setCoachIAOpen}
+                      scriptExterno={draftRekis}
+                      rekisOpen={rekisOpen && rekisView === 'rekis'}
+                      setRekisOpen={isGrupo(conversaSelecionada) ? null : (v) => { setRekisView('rekis'); setRekisOpen(v); }}
                       nomeCliente={contatosWhatsapp[conversaSelecionada?.id]?.nome || conversaSelecionada?.cliente_nome}
                     />
                     )}
 
                     {/* Rekis: acesso flutuante sem fundo e sem animação */}
-                    {!coachIAOpen && conversaSelecionada && !isGrupo(conversaSelecionada) && (
-                      <button type="button" onClick={() => { setRekisView('rekis'); setCoachIAOpen(true); }} className="rekis-float-btn" title="Rekis IA" aria-label="Abrir Rekis IA"><RekisAvatar className="h-full w-full" /></button>
+                    {!rekisOpen && conversaSelecionada && !isGrupo(conversaSelecionada) && (
+                      <button type="button" onClick={() => { setRekisView('rekis'); setRekisOpen(true); }} className="rekis-float-btn" title="Rekis IA" aria-label="Abrir Rekis IA"><RekisAvatar className="h-full w-full" /></button>
                     )}
 
                     {/* Seta p/ final — oculta quando "Respondendo a:" está visível (sobreporia o X) */}
@@ -2506,7 +2506,7 @@ export default function BatePapo() {
                   </div>
 
                   {/* Painel Informações do Lead */}
-                  {infoLeadAberto && !coachIAOpen && (
+                  {infoLeadAberto && !rekisOpen && (
                     <PainelInfoLead
                       conversaSelecionada={conversaSelecionada}
                       empresaId={empresaId}
@@ -2524,8 +2524,8 @@ export default function BatePapo() {
                     />
                   )}
 
-                  {coachIAOpen && rekisView === 'rekis' && !isGrupo(conversaSelecionada) && <RekisPanel key={conversaSelecionada.id} conversa={conversaSelecionada} tarefas={microtarefasPorConversa[conversaSelecionada.id] || []} onClose={() => setCoachIAOpen(false)} onDraft={(texto) => { setScriptCoach(texto); setTimeout(() => setScriptCoach(null), 500); setCoachIAOpen(false); toast.success('Mensagem inserida para sua revisão.'); }} onNewTask={() => { setCoachIAOpen(false); setConversaTarefa(conversaSelecionada); setCriarTarefaOpen(true); }} onTransfer={() => { setCoachIAOpen(false); setTransferirModal(conversaSelecionada); }} onSaveNote={(texto) => notasChat.salvar('Rekis IA — observação validada: ' + texto, 'interna', null, null)} />}
-                  {coachIAOpen && rekisView === 'cadastro' && <aside className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[420px] flex-col overflow-hidden bg-zinc-900 text-white shadow-xl md:relative md:w-[390px] md:shrink-0"><div className="flex items-center justify-between border-b border-zinc-700 p-3"><strong>Cadastro inteligente</strong><button onClick={() => setCoachIAOpen(false)} type="button" aria-label="Fechar cadastro">Fechar</button></div><div className="flex-1 overflow-y-auto p-3"><CadastroIATab conversaId={conversaSelecionada.id} mensagens={mensagens} empresaId={empresaId} telefoneConversa={conversaSelecionada.cliente_telefone} onEnviarMensagem={(texto)=>{setScriptCoach(texto);setTimeout(()=>setScriptCoach(null),500);}} /></div></aside>}
+                  {rekisOpen && rekisView === 'rekis' && !isGrupo(conversaSelecionada) && <RekisPanel key={conversaSelecionada.id} conversa={conversaSelecionada} tarefas={microtarefasPorConversa[conversaSelecionada.id] || []} onClose={() => setRekisOpen(false)} onDraft={(texto) => { setDraftRekis(texto); setTimeout(() => setDraftRekis(null), 500); setRekisOpen(false); toast.success('Mensagem inserida para sua revisão.'); }} onNewTask={() => { setRekisOpen(false); setConversaTarefa(conversaSelecionada); setCriarTarefaOpen(true); }} onTransfer={() => { setRekisOpen(false); setTransferirModal(conversaSelecionada); }} onSaveNote={(texto) => notasChat.salvar('Rekis IA — observação validada: ' + texto, 'interna', null, null)} />}
+                  {rekisOpen && rekisView === 'cadastro' && <aside className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[420px] flex-col overflow-hidden bg-zinc-900 text-white shadow-xl md:relative md:w-[390px] md:shrink-0"><div className="flex items-center justify-between border-b border-zinc-700 p-3"><strong>Cadastro inteligente</strong><button onClick={() => setRekisOpen(false)} type="button" aria-label="Fechar cadastro">Fechar</button></div><div className="flex-1 overflow-y-auto p-3"><CadastroIATab conversaId={conversaSelecionada.id} mensagens={mensagens} empresaId={empresaId} telefoneConversa={conversaSelecionada.cliente_telefone} onEnviarMensagem={(texto)=>{setDraftRekis(texto);setTimeout(()=>setDraftRekis(null),500);}} /></div></aside>}
                 </div>
               </>
             ) : (
