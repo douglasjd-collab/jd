@@ -77,7 +77,9 @@ import useDapiCall from '@/components/chat/useDapiCall';
 import EscolherConexaoLigacao from '@/components/chat/EscolherConexaoLigacao';
 import DapiCallBar from '@/components/chat/DapiCallBar.jsx';
 import DashboardProdutividade from '@/components/chat/DashboardProdutividade';
-import CoachIAPanel from '@/components/chat/CoachIAPanel';
+import RekisPanel from '@/components/rekis/RekisPanel';
+import RekisAvatar from '@/components/rekis/RekisAvatar';
+import CadastroIATab from '@/components/chat/CadastroIATab';
 import MobileBottomNav from '@/components/chat/MobileBottomNav';
 import MobileConversationActions from '@/components/chat/MobileConversationActions';
 import ImageEditorModal from '@/components/chat/image-editor/ImageEditorModal';
@@ -431,9 +433,9 @@ export default function BatePapo() {
   const [agendarReuniaoModal, setAgendarReuniaoModal] = useState(null); // conversa
   const [mobileViewChat, setMobileViewChat] = useState(false); const swipeBack = useSwipeBack(() => setMobileViewChat(false)); const [produtividadeOpen, setProdutividadeOpen] = useState(false);
   const [coachIAOpen, setCoachIAOpen] = useState(false);
-  const [coachIATab, setCoachIATab] = useState('agora');
+  const [rekisView, setRekisView] = useState('rekis');
   const abrirCadastroIA = useCallback(() => {
-    setCoachIATab('cadastro');
+    setRekisView('cadastro');
     setCoachIAOpen(true);
   }, []);
   const [scriptCoach, setScriptCoach] = useState(null);
@@ -2483,16 +2485,9 @@ export default function BatePapo() {
                     />
                     )}
 
-                    {/* Botão flutuante do Assistente GPT */}
-                    {!coachIAOpen && conversaSelecionada && (
-                      <button
-                        onClick={() => { setCoachIATab('agora'); setCoachIAOpen(true); }}
-                        className="coach-float-btn"
-                        title="Assistente GPT"
-                      >
-                        🤖
-                        <span className="coach-float-badge" />
-                      </button>
+                    {/* Rekis: acesso flutuante sem fundo e sem animação */}
+                    {!coachIAOpen && conversaSelecionada && !isGrupo(conversaSelecionada) && (
+                      <button type="button" onClick={() => { setRekisView('rekis'); setCoachIAOpen(true); }} className="rekis-float-btn" title="Rekis IA" aria-label="Abrir Rekis IA"><RekisAvatar className="h-full w-full" /></button>
                     )}
 
                     {/* Seta p/ final — oculta quando "Respondendo a:" está visível (sobreporia o X) */}
@@ -2529,23 +2524,8 @@ export default function BatePapo() {
                     />
                   )}
 
-                  {/* Painel do Assistente GPT */}
-                  <CoachIAPanel
-                    conversaId={conversaSelecionada?.id}
-                    mensagens={mensagens}
-                    empresaId={empresaId}
-                    visible={coachIAOpen}
-                    initialTab={coachIATab}
-                    onClose={() => setCoachIAOpen(false)}
-                    onSendScript={(script) => {
-                      if (script && conversaSelecionada) {
-                        setScriptCoach(script);
-                        // Reset após um ciclo para permitir reuso com mesmo texto
-                        setTimeout(() => setScriptCoach(null), 500);
-                        toast.success('Script inserido no campo de mensagem!');
-                      }
-                    }}
-                  />
+                  {coachIAOpen && rekisView === 'rekis' && !isGrupo(conversaSelecionada) && <RekisPanel key={conversaSelecionada.id} conversa={conversaSelecionada} tarefas={microtarefasPorConversa[conversaSelecionada.id] || []} onClose={() => setCoachIAOpen(false)} onDraft={(texto) => { setScriptCoach(texto); setTimeout(() => setScriptCoach(null), 500); setCoachIAOpen(false); toast.success('Mensagem inserida para sua revisão.'); }} onNewTask={() => { setCoachIAOpen(false); setConversaTarefa(conversaSelecionada); setCriarTarefaOpen(true); }} onTransfer={() => { setCoachIAOpen(false); setTransferirModal(conversaSelecionada); }} onSaveNote={(texto) => notasChat.salvar('Rekis IA — observação validada: ' + texto, 'interna', null, null)} />}
+                  {coachIAOpen && rekisView === 'cadastro' && <aside className="absolute inset-y-0 right-0 z-20 flex w-full max-w-[420px] flex-col overflow-hidden bg-zinc-900 text-white shadow-xl md:relative md:w-[390px] md:shrink-0"><div className="flex items-center justify-between border-b border-zinc-700 p-3"><strong>Cadastro inteligente</strong><button onClick={() => setCoachIAOpen(false)} type="button" aria-label="Fechar cadastro">Fechar</button></div><div className="flex-1 overflow-y-auto p-3"><CadastroIATab conversaId={conversaSelecionada.id} mensagens={mensagens} empresaId={empresaId} telefoneConversa={conversaSelecionada.cliente_telefone} onEnviarMensagem={(texto)=>{setScriptCoach(texto);setTimeout(()=>setScriptCoach(null),500);}} /></div></aside>}
                 </div>
               </>
             ) : (
