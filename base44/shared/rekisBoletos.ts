@@ -13,8 +13,8 @@ export function pedidoBoleto(texto:any){
   const t=normalizar(texto);
   if(!/\bboletos?\b|\bsegunda via\b|\b2[ªa] via\b/.test(t))return null;
   // Excluir dúvidas, pagamentos já feitos, recusas, reclamações e pedidos múltiplos/duvidosos.
-  if(/\b(?:nao|nunca|cancelar|cancele|fraude|golpe|falso|contest|reclam|comprovante|estorno|paguei|pagou|pago|ja recebi|ja tenho|ja mand|ja envi|valor do|quanto|quando vence|qual.*vencimento)\b/.test(t)||/\b(?:financiamento|emprestimo|consignado|cartao|energia|luz)\b/.test(t))return null;
-  const pedido=/\b(?:envia|enviar|envie|manda|mandar|mande|passa|passar|passe|preciso|quero|gostaria|solicito|solicitar|consegue|pode|poderia|tem como|meu boleto|minha segunda via|segunda via|2[ªa] via)\b/.test(t)||/^(?:oi[,. ]*|bom dia[,. ]*|boa tarde[,. ]*)?boletos?\s*(?:vencido|atualizado)?[?!. ]*$/.test(t);
+  if(/\b(?:nao|nunca|cancelar|cancele|fraude|golpe|falso|contesta(?:r|cao|ndo)?|reclama(?:r|cao|ndo)?|comprovante|estorno|paguei|pagou|pago|ja recebi|ja tenho|ja mand|ja envi|valor do|quanto|quando vence|qual.*vencimento)\b/.test(t)||/\b(?:financiamento|emprestimo|consignado|cartao|energia|luz)\b/.test(t))return null;
+  const pedido=/\b(?:envia|enviar|envie|manda|mandar|mande|passa|passar|passe|preciso|quero|gostaria|solicito|solicitar|consegue|pode|poderia|tem como|meu boleto|minha segunda via|segunda via|2[ªa] via)\b/.test(t)||/^(?:oi[,. ]*|bom dia[,. ]*|boa tarde[,. ]*)?boletos?\s*(?:vencido|atualizado)?\s*(?:por favor)?[?!. ]*$/.test(t);
   if(!pedido)return null;
   const cons=/\b(?:consorcio|canopus|cota|grupo)\b/.test(t);
   const prot=/\b(?:protecao|premium|abn|protege|veicular|seguro)\b/.test(t);
@@ -26,14 +26,14 @@ export function respostaBoleto(nome:any,agora=new Date()){
   const primeiro=String(nome||'').trim().split(/\s+/)[0];
   const valido=/^[\p{L}][\p{L}'’-]{1,29}$/u.test(primeiro)&&!/^(cliente|contato|desconhecido|whatsapp|sem|novo|user)$/i.test(primeiro);
   const n=valido?primeiro.charAt(0).toLocaleUpperCase('pt-BR')+primeiro.slice(1).toLocaleLowerCase('pt-BR'):'';
-  return (h<12?'Bom dia':'Boa tarde')+(n?', '+n:'')+'! Vou providenciar seu boleto sim, só um momento, por favor.';
+  return (h<12?'Bom dia':'Boa tarde')+(n?', '+n:'')+'! Vou te enviar sim, só um momento, por favor.';
 }
 const numero=(v:any)=>{let n=String(v||'').replace(/\D/g,'');if(n.length===10||n.length===11)n='55'+n;return /^55\d{10,11}$/.test(n)?n:'';};
 const idWa=(r:any)=>r?.success&&r?.data?.success!==false?(r.data?.data?.messageId||r.data?.messageId||null):null;
 const historico=(v:any)=>{try{const a=JSON.parse(v||'[]');return Array.isArray(a)?a:[];}catch{return [];}};
 const matchCount=(r:any)=>Number(r?.updated??r?.modified_count??r?.n??0);
 function elegivel(c:any,conn:any){
-  return comercial()&&individual(c)&&c.empresa_id===EMPRESA&&CANAIS.has(c.connection_id)&&conn?.id===c.connection_id&&conn.empresa_id===EMPRESA&&conn.provider_type==='dapi'&&conn.is_active===true&&conn.status==='conectado'&&c.status==='ativa'&&!c.ia_atendendo&&!c.transferencia_ativa_user_id&&!c.atendimento_transferido_para_id&&!(c.responsavel_id&&Date.parse(c.responsavel_expira_em)>Date.now())&&!!numero(c.cliente_telefone)&&!telefoneTesteIA(c.cliente_telefone);
+  return comercial()&&individual(c)&&c.empresa_id===EMPRESA&&CANAIS.has(c.connection_id)&&conn?.id===c.connection_id&&conn.empresa_id===EMPRESA&&conn.provider_type==='dapi'&&conn.is_active===true&&conn.status==='conectado'&&c.status==='ativa'&&!c.ia_atendendo&&!c.transferencia_ativa_user_id&&!c.atendimento_transferido_para_id&&!(c.responsavel_id&&Date.parse(c.responsavel_expira_em)>Date.now())&&!!numero(c.cliente_telefone);
 }
 // Apenas mensagens novas do cliente; o método também confere estado e destinatário imediatamente antes dos efeitos externos.
 export async function atenderBoleto(api:any,atual:any,cOriginal:any,ultima:any,transcricao:any){
@@ -45,6 +45,11 @@ export async function atenderBoleto(api:any,atual:any,cOriginal:any,ultima:any,t
   const c=await db.ConversaWhatsapp.get(cOriginal.id);
   const conn=await db.WhatsappConnection.get(c.connection_id);
   if(!elegivel(c,conn))return {etapa:'revisao',motivo:'Conversa já atendida, conexão indisponível ou fora do escopo de envio.'};
+  // Não disputar o atendimento de contatos que já participam do teste de outros agentes.
+  if(telefoneTesteIA(c.cliente_telefone)){
+    const outros=rows(await db.AgenteIARegistro.filter({empresa_id:EMPRESA,tipo:'agente'},{limit:50}));
+    if(outros.some(a=>{try{const d=JSON.parse(a.dados_json||'{}');return d.ativo===true&&Array.isArray(d.connection_ids)&&d.connection_ids.includes(c.connection_id);}catch{return false;}}))return {etapa:'revisao',motivo:'Outro agente de IA está habilitado para este contato de teste.'};
+  }
   const destino=await db.Colaborador.get(setor==='protecao'?EDUARDA:KAMILLY);
   if(!destino||destino.empresa_id!==EMPRESA||destino.status!=='ativo'||!destino.user_id||destino.user_id==='pending')return {etapa:'revisao',motivo:'Responsável indisponível.'};
   const acesso=await carregarAcessoWhatsapp({db,user:{id:destino.user_id},empresaId:EMPRESA});
@@ -54,13 +59,13 @@ export async function atenderBoleto(api:any,atual:any,cOriginal:any,ultima:any,t
   const recentes=rows(await db.MensagemWhatsapp.filter({empresa_id:EMPRESA,conversa_id:c.id},{sort:'-created_date',limit:5})).filter(m=>!m.apagada&&!m.excluida&&m.status!=='erro');
   if(recentes[0]?.id!==ultima.id||recentes[0]?.remetente!=='cliente'||c.ultimo_remetente==='vendedor'||!comercial())return {etapa:'revisao',motivo:'Conversa mudou antes da transferência.'};
   const h=historico(c.transferencias_json);
-  if(h.some(x=>x.rekis_mensagem_id===ultima.id))return {etapa:'revisao',motivo:'Pedido já transferido.'};
+  if(h.some(x=>x.rekis_mensagem_id===ultima.id||(ultima.whatsapp_message_id&&x.rekis_whatsapp_message_id===ultima.whatsapp_message_id)))return {etapa:'revisao',motivo:'Pedido já transferido.'};
   const tipo=setor==='protecao'?'Boleto de proteção veicular':setor==='consorcio'?'Boleto de consórcio':'Boleto (produto a confirmar)';
   const base={etapa:'iniciando',setor,destino:destino.nome,request_id:ultima.id,cliente_resposta:'pendente',aviso_crm:'pendente',aviso_whatsapp:'pendente'};
   const salvar=async(p:any)=>{Object.assign(base,p);await db.RekisMonitoramento.update(atual.id,{acao_boleto_json:JSON.stringify(base)});};
   // Reserva persistente: uma falha de confirmação não pode produzir um segundo envio.
   await salvar({});
-  const registro={tipo:'transferencia',autor_id:'rekis',autor_nome:'Rekis IA',data:new Date().toISOString(),motivo:tipo,rekis_mensagem_id:ultima.id,origem_connection_id:c.connection_id,origem_responsavel_id:c.responsavel_id||null,origem_responsavel_nome:c.responsavel_nome||null,destino_colaborador_id:destino.id,destino_user_id:destino.user_id,destino_nome:destino.nome,destino_connection_id:c.connection_id};
+  const registro={tipo:'transferencia',autor_id:'rekis',autor_nome:'Rekis IA',data:new Date().toISOString(),motivo:tipo,rekis_mensagem_id:ultima.id,rekis_whatsapp_message_id:ultima.whatsapp_message_id||null,origem_connection_id:c.connection_id,origem_responsavel_id:c.responsavel_id||null,origem_responsavel_nome:c.responsavel_nome||null,destino_colaborador_id:destino.id,destino_user_id:destino.user_id,destino_nome:destino.nome,destino_connection_id:c.connection_id};
   const campos={ia_atendendo:false,responsavel_id:destino.id,responsavel_nome:destino.nome,responsavel_user_id:destino.user_id,usuario_responsavel_id:destino.id,usuario_responsavel_nome:destino.nome,usuario_responsavel_user_id:destino.user_id,responsavel_expira_em:null,atendimento_transferido_para_id:destino.id,status:'ativa',instancia:conn.session_id,provider:'dapi',tipo_conexao:'dapi',canal_origem:'dapi',locked_provider:true,acesso_pontual_user_ids_json:JSON.stringify([String(destino.user_id)]),transferencia_ativa_user_id:destino.user_id,transferencia_origem:{colaborador_id:c.responsavel_id||c.usuario_responsavel_id||null,user_id:c.responsavel_user_id||c.usuario_responsavel_user_id||null,nome:c.responsavel_nome||c.usuario_responsavel_nome||''},transferencias_json:JSON.stringify([...h,registro].slice(-100))};
   // Atribuir primeiro, atomicamente: não prometer um encaminhamento que não possa ser realizado.
   if(!comercial()||matchCount(await db.ConversaWhatsapp.updateMany({id:c.id,empresa_id:EMPRESA,connection_id:c.connection_id,status:'ativa',transferencia_ativa_user_id:{$in:[null,'']},...(c.updated_date?{updated_date:c.updated_date}:{})},{$set:campos}))!==1){await salvar({etapa:'revisao',motivo:'Atendimento mudou antes da atribuição.'});return base;}
