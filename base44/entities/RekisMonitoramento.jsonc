@@ -1,0 +1,81 @@
+{
+  "name": "RekisMonitoramento",
+  "type": "object",
+  "properties": {
+    "empresa_id": {
+      "type": "string"
+    },
+    "conversa_id": {
+      "type": "string"
+    },
+    "connection_id": {
+      "type": "string"
+    },
+    "mensagem_id": {
+      "type": "string"
+    },
+    "data_mensagem": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendente",
+        "processando",
+        "analisado",
+        "agrupada",
+        "ignorado",
+        "erro"
+      ],
+      "default": "pendente"
+    },
+    "tentativas": {
+      "type": "number",
+      "default": 0
+    },
+    "processamento_em": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "analisado_em": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "analise_json": {
+      "type": "string"
+    },
+    "mensagens_analisadas": {
+      "type": "number"
+    },
+    "motivo": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "empresa_id",
+    "conversa_id",
+    "connection_id",
+    "mensagem_id",
+    "data_mensagem",
+    "status"
+  ],
+  "rls": {
+    "read": false,
+    "create": {
+      "id": {
+        "$in": [
+          "__somente_servico_rekis__"
+        ]
+      }
+    },
+    "update": {
+      "id": {
+        "$in": [
+          "__somente_servico_rekis__"
+        ]
+      }
+    },
+    "delete": false
+  }
+}
