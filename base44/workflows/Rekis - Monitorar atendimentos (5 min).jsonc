@@ -1,6 +1,6 @@
 {
   "name": "Rekis - Monitorar atendimentos (5 min)",
-  "description": "Analisa mensagens enfileiradas em hor\u00e1rio comercial, registra recomenda\u00e7\u00f5es sem enviar mensagens ou alterar atendimentos.",
+  "description": "Analisa mensagens em horario comercial; responde e encaminha pedidos claros de boleto nas instancias JD e Douglas, com auditoria e protecao contra duplicidade.",
   "trigger": {
     "condition": null,
     "config": {
